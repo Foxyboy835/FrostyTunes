@@ -288,6 +288,41 @@
             font-size: 0.9rem;
         }
 
+        /* LIVE STATS */
+        .status-pill {
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            padding: 0.15rem 0.55rem;
+            border-radius: 999px;
+            margin-left: 0.5rem;
+            vertical-align: middle;
+            background: rgba(148, 163, 184, 0.18);
+            color: var(--text-muted);
+        }
+        .status-pill.live { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+        .status-pill.delayed { background: rgba(234, 179, 8, 0.18); color: #facc15; }
+        .status-pill.offline { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+        .stat-row { display: flex; text-align: center; }
+        .stat-row .time-number { font-size: 1.4rem; }
+        .station-list {
+            list-style: none;
+            margin-top: 1rem;
+            padding: 0;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+        .station-list li {
+            display: flex;
+            justify-content: space-between;
+            gap: 1rem;
+            padding: 0.3rem 0;
+            border-bottom: 1px solid var(--card-border);
+        }
+        .station-list li:last-child { border-bottom: none; }
+        .station-list strong { color: var(--text-light); }
+
         /* WIDGET */
         .widget-box {
             max-width: 500px;
@@ -412,10 +447,16 @@
 
         <!-- SERVER STATS -->
         <div class="card">
-            <h3>Network Status</h3>
+            <h3>Network Status <span class="status-pill" id="stats-pill">Active</span></h3>
             <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1rem;">Live network metrics</p>
-            <div style="font-size: 2rem; font-weight: 800; color: var(--primary-blue);" id="server-count">Active</div>
-            <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.3rem;">Streaming active across connected communities.</p>
+            <div class="stat-row" id="stats-numbers" hidden>
+                <div class="time-box"><div class="time-number" id="stat-servers">-</div><div class="time-label">Servers</div></div>
+                <div class="time-box"><div class="time-number" id="stat-streams">-</div><div class="time-label">Streaming</div></div>
+                <div class="time-box"><div class="time-number" id="stat-latency">-</div><div class="time-label">Ping</div></div>
+                <div class="time-box"><div class="time-number" id="stat-uptime">-</div><div class="time-label">Uptime</div></div>
+            </div>
+            <ul class="station-list" id="stat-stations" hidden></ul>
+            <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.75rem;" id="stats-note">Streaming active across connected communities.</p>
         </div>
     </section>
 
@@ -434,6 +475,16 @@
                 <span class="command-tag">/stop</span>
                 <h4>Disconnect</h4>
                 <p>Stops audio playback and cleanly disconnects from the voice channel.</p>
+            </div>
+            <div class="command-card">
+                <span class="command-tag">/tune</span>
+                <h4>Switch Station</h4>
+                <p>Opens a dropdown to pick a different radio station for your server.</p>
+            </div>
+            <div class="command-card">
+                <span class="command-tag">/nowplaying</span>
+                <h4>Now Playing</h4>
+                <p>Shows the station and track currently streaming in your server.</p>
             </div>
             <div class="command-card">
                 <span class="command-tag">/about</span>
@@ -564,6 +615,10 @@
         updateCountdown();
 
         // --- 3. INTERACTIVE WIDGET ---
+        function esc(t) {
+            return t.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+
         function checkList() {
             const name = document.getElementById('username').value.trim();
             const result = document.getElementById('result');
@@ -580,11 +635,81 @@
             const percentage = Math.abs(hash % 101);
 
             if (percentage >= 50) {
-                result.innerHTML = `<span style="color: var(--accent-green);">${name} is ${percentage}% Nice</span><br><small style="color: var(--text-muted);">Status: Approved for Nice List</small>`;
+                result.innerHTML = `<span style="color: var(--accent-green);">${esc(name)} is ${percentage}% Nice</span><br><small style="color: var(--text-muted);">Status: Approved for Nice List</small>`;
             } else {
-                result.innerHTML = `<span style="color: var(--accent-red);">${name} is ${percentage}% Naughty</span><br><small style="color: var(--text-muted);">Status: Assigned to Naughty List</small>`;
+                result.innerHTML = `<span style="color: var(--accent-red);">${esc(name)} is ${percentage}% Naughty</span><br><small style="color: var(--text-muted);">Status: Assigned to Naughty List</small>`;
             }
         }
+        // --- 4. LIVE BOT STATS (from the Frosty Tunes stats Worker) ---
+        // Paste your Worker address here, e.g. "https://frostytunes-stats.yourname.workers.dev/stats".
+        // While it is empty, the card simply keeps showing "Active".
+        const STATS_URL = "";
+
+        function fmtUptime(sec) {
+            const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+            return d > 0 ? `${d}d ${h}h` : (h > 0 ? `${h}h ${m}m` : `${m}m`);
+        }
+
+        function fmtAge(sec) {
+            if (sec < 90) return 'just now';
+            if (sec < 3600) return `${Math.round(sec / 60)} min ago`;
+            return `${Math.round(sec / 3600)} h ago`;
+        }
+
+        function setPill(text, cls) {
+            const pill = document.getElementById('stats-pill');
+            pill.textContent = text;
+            pill.className = 'status-pill' + (cls ? ' ' + cls : '');
+        }
+
+        async function loadStats() {
+            if (!STATS_URL) return;
+            const note = document.getElementById('stats-note');
+            try {
+                const res = await fetch(STATS_URL, { cache: 'no-store' });
+                if (!res.ok) throw new Error('no data');
+                const d = await res.json();
+                const age = (Date.now() - new Date(d.received_at).getTime()) / 1000;
+
+                document.getElementById('stats-numbers').hidden = false;
+                document.getElementById('stat-servers').textContent = d.servers;
+                document.getElementById('stat-streams').textContent = d.streams;
+                document.getElementById('stat-latency').textContent = d.latency_ms == null ? '-' : d.latency_ms + 'ms';
+                document.getElementById('stat-uptime').textContent = fmtUptime(d.uptime_seconds);
+
+                const list = document.getElementById('stat-stations');
+                list.replaceChildren();
+                (d.stations || []).filter(s => s.servers > 0).forEach(s => {
+                    const li = document.createElement('li');
+                    const name = document.createElement('span');
+                    name.textContent = s.name;
+                    const num = document.createElement('strong');
+                    num.textContent = s.servers + (s.servers === 1 ? ' server' : ' servers');
+                    li.append(name, num);
+                    list.append(li);
+                });
+                list.hidden = list.children.length === 0;
+
+                if (age > 900) {
+                    setPill('Offline', 'offline');
+                    note.textContent = `Last update ${fmtAge(age)}. The bot may be restarting.`;
+                } else if (age > 300) {
+                    setPill('Delayed', 'delayed');
+                    note.textContent = `Last update ${fmtAge(age)}.`;
+                } else if (d.maintenance) {
+                    setPill('Maintenance', 'delayed');
+                    note.textContent = 'Back shortly. Updated ' + fmtAge(age) + '.';
+                } else {
+                    setPill('Live', 'live');
+                    note.textContent = 'Updated ' + fmtAge(age) + '.';
+                }
+            } catch (e) {
+                setPill('Unavailable', '');
+                note.textContent = 'Live stats are temporarily unavailable.';
+            }
+        }
+        loadStats();
+        setInterval(loadStats, 60000);
     </script>
 </body>
 </html>
