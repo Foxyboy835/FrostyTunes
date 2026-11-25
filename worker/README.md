@@ -1,7 +1,7 @@
 # Frosty Tunes stats Worker
 
 Tiny Cloudflare Worker that sits between the bot and the website.
-The bot POSTs a counts-only snapshot every 2 minutes; the homepage reads it with a public GET.
+The bot POSTs a counts-only snapshot every 15 minutes; the homepage reads it with a public GET.
 No server names, IDs, channels or users are ever sent or stored.
 
 ## Deploy (about 10 minutes, free plan is enough)
@@ -18,5 +18,5 @@ No server names, IDs, channels or users are ever sent or stored.
 Check it: `curl https://frostytunes-stats.<you>.workers.dev/stats` should show the latest counts once the bot has sent one.
 
 ## Notes
-- Writes happen every 2 minutes (about 720 a day), under Cloudflare's free KV limit of 1,000 writes a day.
+- Writes happen every 15 minutes (about 96 a day), well under Cloudflare's free KV limit of 1,000 writes a day.
 - Only `https://frostytunes.com` and `https://www.frostytunes.com` may read it from a browser.
