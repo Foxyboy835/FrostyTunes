@@ -691,10 +691,10 @@
                 });
                 list.hidden = list.children.length === 0;
 
-                if (age > 900) {
+                if (age > 2100) {
                     setPill('Offline', 'offline');
                     note.textContent = `Last update ${fmtAge(age)}. The bot may be restarting.`;
-                } else if (age > 300) {
+                } else if (age > 1200) {
                     setPill('Delayed', 'delayed');
                     note.textContent = `Last update ${fmtAge(age)}.`;
                 } else if (d.maintenance) {
@@ -709,8 +709,9 @@
                 note.textContent = 'Live stats are temporarily unavailable.';
             }
         }
+        // The bot reports every 15 minutes: Live up to 20 min old, Delayed up to 35, Offline after that.
         loadStats();
-        setInterval(loadStats, 60000);
+        setInterval(loadStats, 300000);
     </script>
 </body>
 </html>
