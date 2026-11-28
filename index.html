@@ -289,6 +289,23 @@
         }
 
         /* LIVE STATS */
+        /* Red notice banner, controlled by notice.json */
+        .notice-banner {
+            position: relative;
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 12px 20px;
+            background: #b91c1c;
+            color: #fff;
+            font-weight: 600;
+            text-align: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.25);
+        }
+        .notice-banner[hidden] { display: none; }
+
         .status-pill {
             font-size: 0.7rem;
             font-weight: 700;
@@ -386,6 +403,12 @@
     </style>
 </head>
 <body>
+
+    <!-- NOTICE BANNER (turn on/off in notice.json) -->
+    <div class="notice-banner" id="notice-banner" role="alert" hidden>
+        <span aria-hidden="true">⚠️</span>
+        <span id="notice-text"></span>
+    </div>
 
     <!-- FALLING SNOW CANVAS -->
     <canvas id="snowflake-canvas"></canvas>
@@ -712,6 +735,27 @@
         // The bot reports every 15 minutes: Live up to 20 min old, Delayed up to 35, Offline after that.
         loadStats();
         setInterval(loadStats, 300000);
+
+        // Red notice banner: edit notice.json ({"active": true, "message": "..."}) to show or hide it.
+        async function loadNotice() {
+            const banner = document.getElementById('notice-banner');
+            try {
+                const res = await fetch('notice.json?t=' + Date.now(), { cache: 'no-store' });
+                if (!res.ok) throw new Error('no notice file');
+                const n = await res.json();
+                const msg = typeof n.message === 'string' ? n.message.trim() : '';
+                if (n.active === true && msg) {
+                    document.getElementById('notice-text').textContent = msg;
+                    banner.hidden = false;
+                } else {
+                    banner.hidden = true;
+                }
+            } catch (e) {
+                banner.hidden = true;
+            }
+        }
+        loadNotice();
+        setInterval(loadNotice, 300000);
     </script>
 </body>
 </html>
