@@ -305,6 +305,12 @@
             border-bottom: 1px solid rgba(255, 255, 255, 0.25);
         }
         .notice-banner[hidden] { display: none; }
+        /* Yellow notice (maintenance and heads-ups). Dark text keeps it readable on yellow. */
+        .notice-banner.yellow {
+            background: #f5b301;
+            color: #2b1d00;
+            border-bottom: 1px solid rgba(0, 0, 0, 0.2);
+        }
 
         .status-pill {
             font-size: 0.7rem;
@@ -404,10 +410,14 @@
 </head>
 <body>
 
-    <!-- NOTICE BANNER (turn on/off in notice.json) -->
-    <div class="notice-banner" id="notice-banner" role="alert" hidden>
+    <!-- NOTICE BANNERS (turn on/off in notice.json): red for problems, yellow for maintenance and heads-ups -->
+    <div class="notice-banner" id="notice-red" role="alert" hidden>
         <span aria-hidden="true">⚠️</span>
-        <span id="notice-text"></span>
+        <span id="notice-red-text"></span>
+    </div>
+    <div class="notice-banner yellow" id="notice-yellow" role="status" hidden>
+        <span aria-hidden="true">🛠️</span>
+        <span id="notice-yellow-text"></span>
     </div>
 
     <!-- FALLING SNOW CANVAS -->
@@ -736,22 +746,33 @@
         loadStats();
         setInterval(loadStats, 300000);
 
-        // Red notice banner: edit notice.json ({"active": true, "message": "..."}) to show or hide it.
+        // Notice banners. Edit notice.json to show or hide them:
+        //   { "red":    { "active": true, "message": "..." },     <- problems and outages
+        //     "yellow": { "active": true, "message": "..." } }     <- maintenance and heads-ups
+        // (The old single {"active": ..., "message": ...} format still works and counts as red.)
+        function showNotice(level, notice) {
+            const banner = document.getElementById('notice-' + level);
+            const text = document.getElementById('notice-' + level + '-text');
+            const msg = notice && typeof notice.message === 'string' ? notice.message.trim() : '';
+            if (notice && notice.active === true && msg) {
+                text.textContent = msg;
+                banner.hidden = false;
+            } else {
+                banner.hidden = true;
+            }
+        }
+
         async function loadNotice() {
-            const banner = document.getElementById('notice-banner');
             try {
                 const res = await fetch('notice.json?t=' + Date.now(), { cache: 'no-store' });
                 if (!res.ok) throw new Error('no notice file');
                 const n = await res.json();
-                const msg = typeof n.message === 'string' ? n.message.trim() : '';
-                if (n.active === true && msg) {
-                    document.getElementById('notice-text').textContent = msg;
-                    banner.hidden = false;
-                } else {
-                    banner.hidden = true;
-                }
+                const legacy = ('active' in n || 'message' in n) ? n : null;
+                showNotice('red', n.red || legacy);
+                showNotice('yellow', n.yellow);
             } catch (e) {
-                banner.hidden = true;
+                showNotice('red', null);
+                showNotice('yellow', null);
             }
         }
         loadNotice();
