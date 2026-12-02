@@ -1,20 +1,49 @@
-// Frosty Tunes stats relay (Cloudflare Worker)
+// Frosty Tunes Worker v2 (Cloudflare Worker)
 //
-//   POST /stats  -> the bot sends a counts-only snapshot (needs "Authorization: Bearer <STATS_KEY>")
-//   GET  /stats  -> the website reads the latest snapshot (public, read-only)
+// Public (as before):
+//   GET  /stats                 latest counts-only snapshot for the website
+//   POST /stats                 the bot sends that snapshot (Bearer STATS_KEY)
 //
-// Bindings: KV namespace "STATS" and secret "STATS_KEY" (see README.md).
+// Bot only (Bearer STATS_KEY):
+//   POST /bot/status            full private status, every few minutes
+//   GET  /bot/commands          waiting changes (read only, cheap, polled often)
+//   POST /bot/ack               the bot reports which changes it handled
+//
+// Login (only on the api host, so the cookie stays on frostytunes.com):
+//   GET  /auth/login?next=dashboard|housekeeping
+//   GET  /auth/callback
+//   POST /auth/logout
+//
+// Logged-in users:
+//   GET  /me                          who they are + the servers they manage that the bot is in
+//   POST /guild/:id/station {station}  queue a station change for one of those servers
+//
+// Owner only (OWNER_ID):
+//   GET  /admin/status                everything the bot reported
+//
+// Bindings: KV "STATS"; secrets STATS_KEY, DISCORD_CLIENT_SECRET; variables DISCORD_CLIENT_ID, OWNER_ID.
 
+const SITE = "https://frostytunes.com";
+const API_HOST = "api.frostytunes.com";
 const ALLOWED_ORIGINS = ["https://frostytunes.com", "https://www.frostytunes.com"];
-const MAX_BODY_BYTES = 8192;
+const REDIRECT_URI = `https://${API_HOST}/auth/callback`;
+const SESSION_SECONDS = 3600;
+const COMMAND_COOLDOWN_MS = 5000;
+const MAX_BODY_BYTES = 65536;
 const MAX_STATIONS = 25;
+const MAX_GUILDS = 500;
+const COOKIE = "ft_session";
+const STATE_COOKIE = "ft_state";
+
+// ---------- small helpers ----------
 
 function corsHeaders(request) {
   const origin = request.headers.get("Origin");
-  const headers = { "Vary": "Origin" };
+  const headers = { Vary: "Origin" };
   if (origin && ALLOWED_ORIGINS.includes(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
-    headers["Access-Control-Allow-Methods"] = "GET, OPTIONS";
+    headers["Access-Control-Allow-Credentials"] = "true";
+    headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
     headers["Access-Control-Allow-Headers"] = "Content-Type";
   }
   return headers;
@@ -23,11 +52,10 @@ function corsHeaders(request) {
 function json(data, status, request, extra = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json", ...corsHeaders(request), ...extra },
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...corsHeaders(request), ...extra },
   });
 }
 
-// Compare secrets without leaking length/position through timing.
 async function safeEqual(a, b) {
   const enc = new TextEncoder();
   const [ha, hb] = await Promise.all([
@@ -47,13 +75,63 @@ function count(value, max = 1e9) {
   return Math.min(Math.floor(n), max);
 }
 
-// Keep ONLY known counts, so nothing unexpected can ever be stored or shown publicly.
-function sanitize(body) {
-  if (!body || typeof body !== "object") return null;
+function text(value, max) {
+  return typeof value === "string" ? value.slice(0, max) : "";
+}
 
+function randomToken(bytes = 32) {
+  const buf = new Uint8Array(bytes);
+  crypto.getRandomValues(buf);
+  return [...buf].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function isSnowflake(value) {
+  return typeof value === "string" && /^[0-9]{15,22}$/.test(value);
+}
+
+function getCookie(request, name) {
+  const header = request.headers.get("Cookie") || "";
+  for (const part of header.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k === name) return rest.join("=");
+  }
+  return null;
+}
+
+function cookieString(name, value, maxAge) {
+  return `${name}=${value}; Domain=frostytunes.com; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+async function botAuthorized(request, env) {
+  const auth = request.headers.get("Authorization") || "";
+  const expected = env.STATS_KEY;
+  return Boolean(expected) && (await safeEqual(auth, `Bearer ${expected}`));
+}
+
+async function readBody(request) {
+  const raw = await request.text();
+  if (raw.length > MAX_BODY_BYTES) return { error: "too large", status: 413 };
+  try {
+    return { body: JSON.parse(raw) };
+  } catch {
+    return { error: "invalid json", status: 400 };
+  }
+}
+
+// Writes from the browser must come from our own site (blocks other sites from making requests as you).
+function sameSiteWrite(request) {
+  const origin = request.headers.get("Origin");
+  if (!origin || !ALLOWED_ORIGINS.includes(origin)) return false;
+  const type = request.headers.get("Content-Type") || "";
+  return type.toLowerCase().startsWith("application/json");
+}
+
+// ---------- the public stats feed (unchanged behaviour) ----------
+
+function sanitizeStats(body) {
+  if (!body || typeof body !== "object") return null;
   const stations = Array.isArray(body.stations) ? body.stations.slice(0, MAX_STATIONS) : [];
   const latency = Number(body.latency_ms);
-
   return {
     version: 1,
     received_at: new Date().toISOString(),
@@ -65,57 +143,374 @@ function sanitize(body) {
     maintenance: body.maintenance === true,
     stations: stations
       .filter((s) => s && typeof s.name === "string")
-      .map((s) => ({
-        name: s.name.slice(0, 100),
-        servers: count(s.servers),
-      })),
+      .map((s) => ({ name: s.name.slice(0, 100), servers: count(s.servers) })),
   };
 }
+
+async function handleStats(request, env) {
+  if (request.method === "GET") {
+    const latest = await env.STATS.get("latest", "json");
+    if (!latest) return json({ error: "no data yet" }, 404, request);
+    return json(latest, 200, request, { "Cache-Control": "public, max-age=30" });
+  }
+  if (request.method === "POST") {
+    if (!(await botAuthorized(request, env))) return json({ error: "unauthorized" }, 401, request);
+    const parsed = await readBody(request);
+    if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+    const clean = sanitizeStats(parsed.body);
+    if (!clean) return json({ error: "invalid body" }, 400, request);
+    await env.STATS.put("latest", JSON.stringify(clean));
+    return json({ ok: true }, 200, request);
+  }
+  return json({ error: "method not allowed" }, 405, request);
+}
+
+// ---------- private bot status ----------
+
+function sanitizeStatus(body) {
+  if (!body || typeof body !== "object") return null;
+
+  const stations = (Array.isArray(body.stations) ? body.stations : [])
+    .slice(0, MAX_STATIONS)
+    .filter((s) => s && typeof s.key === "string" && s.key.length > 0 && s.key.length <= 100)
+    .map((s) => ({ key: s.key.slice(0, 100), name: text(s.name, 100), genre: text(s.genre, 100) }));
+
+  const nodes = (Array.isArray(body.nodes) ? body.nodes : []).slice(0, 5).map((n) => ({
+    id: text(n && n.id, 40),
+    up: Boolean(n && n.up),
+  }));
+
+  const guilds = (Array.isArray(body.guilds) ? body.guilds : [])
+    .slice(0, MAX_GUILDS)
+    .filter((g) => g && isSnowflake(String(g.id)))
+    .map((g) => ({
+      id: String(g.id),
+      name: text(g.name, 100),
+      icon: /^[a-zA-Z0-9_]{1,64}$/.test(String(g.icon || "")) ? String(g.icon) : null,
+      station: text(g.station, 100),
+      channel: g.channel == null ? null : text(g.channel, 100),
+      playing: Boolean(g.playing),
+      fallback: Boolean(g.fallback),
+    }));
+
+  const errors = (Array.isArray(body.errors) ? body.errors : [])
+    .slice(0, 20)
+    .map((e) => text(e, 300));
+
+  return {
+    version: 1,
+    received_at: new Date().toISOString(),
+    uptime_seconds: count(body.uptime_seconds, 1e10),
+    maintenance: body.maintenance === true,
+    nodes,
+    stations,
+    guilds,
+    errors,
+  };
+}
+
+async function handleBot(request, env, path) {
+  if (!(await botAuthorized(request, env))) return json({ error: "unauthorized" }, 401, request);
+
+  if (path === "/bot/status" && request.method === "POST") {
+    const parsed = await readBody(request);
+    if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+    const clean = sanitizeStatus(parsed.body);
+    if (!clean) return json({ error: "invalid body" }, 400, request);
+    await env.STATS.put("admin:status", JSON.stringify(clean));
+    return json({ ok: true }, 200, request);
+  }
+
+  if (path === "/bot/commands" && request.method === "GET") {
+    const queue = (await env.STATS.get("cmds", "json")) || {};
+    return json({ commands: Object.values(queue) }, 200, request);
+  }
+
+  if (path === "/bot/ack" && request.method === "POST") {
+    const parsed = await readBody(request);
+    if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+    const ids = Array.isArray(parsed.body && parsed.body.ids) ? parsed.body.ids.map(String).slice(0, 200) : [];
+    if (ids.length === 0) return json({ ok: true, removed: 0 }, 200, request);
+    const queue = (await env.STATS.get("cmds", "json")) || {};
+    let removed = 0;
+    for (const [guildId, cmd] of Object.entries(queue)) {
+      if (ids.includes(cmd.id)) {
+        delete queue[guildId];
+        removed++;
+      }
+    }
+    if (removed > 0) await env.STATS.put("cmds", JSON.stringify(queue));
+    return json({ ok: true, removed }, 200, request);
+  }
+
+  return json({ error: "not found" }, 404, request);
+}
+
+// ---------- Discord login ----------
+
+const MANAGE_GUILD = 0x20n;
+const ADMINISTRATOR = 0x8n;
+
+function canManage(guild) {
+  if (guild.owner === true) return true;
+  try {
+    const perms = BigInt(guild.permissions || "0");
+    return (perms & (MANAGE_GUILD | ADMINISTRATOR)) !== 0n;
+  } catch {
+    return false;
+  }
+}
+
+function onApiHost(request) {
+  return new URL(request.url).hostname === API_HOST;
+}
+
+async function handleLogin(request, env) {
+  if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
+  const url = new URL(request.url);
+  const next = url.searchParams.get("next") === "housekeeping" ? "housekeeping" : "dashboard";
+  const state = randomToken(16);
+  const params = new URLSearchParams({
+    client_id: env.DISCORD_CLIENT_ID,
+    redirect_uri: REDIRECT_URI,
+    response_type: "code",
+    scope: "identify guilds",
+    state,
+    prompt: "none",
+  });
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: `https://discord.com/oauth2/authorize?${params}`,
+      "Set-Cookie": cookieString(STATE_COOKIE, `${state}.${next}`, 600),
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+async function handleCallback(request, env) {
+  if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state") || "";
+  const saved = getCookie(request, STATE_COOKIE) || "";
+  const [savedState, next] = saved.split(".");
+  const clearState = cookieString(STATE_COOKIE, "", 0);
+
+  const fail = (reason) =>
+    new Response(null, {
+      status: 302,
+      headers: { Location: `${SITE}/dashboard/?error=${encodeURIComponent(reason)}`, "Set-Cookie": clearState },
+    });
+
+  if (!code || !savedState || !(await safeEqual(state, savedState))) return fail("login_failed");
+
+  // Trade the code for a short-lived Discord token. It is used right here and never stored.
+  let accessToken;
+  try {
+    const tokenResponse = await fetch("https://discord.com/api/v10/oauth2/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: env.DISCORD_CLIENT_ID,
+        client_secret: env.DISCORD_CLIENT_SECRET,
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: REDIRECT_URI,
+      }),
+    });
+    if (!tokenResponse.ok) return fail("login_failed");
+    accessToken = (await tokenResponse.json()).access_token;
+    if (!accessToken) return fail("login_failed");
+  } catch {
+    return fail("login_failed");
+  }
+
+  let user, guilds;
+  try {
+    const headers = { Authorization: `Bearer ${accessToken}` };
+    const [userResponse, guildResponse] = await Promise.all([
+      fetch("https://discord.com/api/v10/users/@me", { headers }),
+      fetch("https://discord.com/api/v10/users/@me/guilds", { headers }),
+    ]);
+    if (!userResponse.ok || !guildResponse.ok) return fail("login_failed");
+    user = await userResponse.json();
+    guilds = await guildResponse.json();
+  } catch {
+    return fail("login_failed");
+  }
+  if (!user || !isSnowflake(String(user.id)) || !Array.isArray(guilds)) return fail("login_failed");
+
+  // Hand the token back to Discord so it cannot be reused (best effort).
+  try {
+    await fetch("https://discord.com/api/v10/oauth2/token/revoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: env.DISCORD_CLIENT_ID,
+        client_secret: env.DISCORD_CLIENT_SECRET,
+        token: accessToken,
+      }),
+    });
+  } catch {
+    /* ignore */
+  }
+
+  const session = {
+    id: String(user.id),
+    username: text(user.global_name || user.username, 80),
+    guilds: guilds.filter((g) => isSnowflake(String(g.id)) && canManage(g)).map((g) => String(g.id)),
+    last_command: 0,
+  };
+  const sessionId = randomToken(32);
+  await env.STATS.put(`sess:${sessionId}`, JSON.stringify(session), { expirationTtl: SESSION_SECONDS });
+
+  const target = next === "housekeeping" ? "housekeeping" : "dashboard";
+  const headers = new Headers({ Location: `${SITE}/${target}/`, "Cache-Control": "no-store" });
+  headers.append("Set-Cookie", cookieString(COOKIE, sessionId, SESSION_SECONDS));
+  headers.append("Set-Cookie", clearState);
+  return new Response(null, { status: 302, headers });
+}
+
+async function getSession(request, env) {
+  const id = getCookie(request, COOKIE);
+  if (!id || !/^[0-9a-f]{64}$/.test(id)) return null;
+  const session = await env.STATS.get(`sess:${id}`, "json");
+  if (!session || !isSnowflake(String(session.id))) return null;
+  return { key: `sess:${id}`, data: session };
+}
+
+async function handleLogout(request, env) {
+  if (!sameSiteWrite(request)) return json({ error: "forbidden" }, 403, request);
+  const session = await getSession(request, env);
+  if (session) await env.STATS.delete(session.key);
+  return json({ ok: true }, 200, request, { "Set-Cookie": cookieString(COOKIE, "", 0) });
+}
+
+// ---------- logged-in users ----------
+
+function isOwner(session, env) {
+  return Boolean(env.OWNER_ID) && session.data.id === String(env.OWNER_ID);
+}
+
+async function handleMe(request, env) {
+  const session = await getSession(request, env);
+  if (!session) return json({ error: "not logged in" }, 401, request);
+
+  const status = await env.STATS.get("admin:status", "json");
+  const manageable = new Set(session.data.guilds);
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+
+  const guilds = status
+    ? status.guilds
+        .filter((g) => manageable.has(g.id))
+        .map((g) => ({ ...g, pending: queue[g.id] ? queue[g.id].station : null }))
+    : [];
+
+  return json(
+    {
+      id: session.data.id,
+      username: session.data.username,
+      is_owner: isOwner(session, env),
+      stations: status ? status.stations : [],
+      guilds,
+      status_age_seconds: status ? Math.max(0, Math.round((Date.now() - Date.parse(status.received_at)) / 1000)) : null,
+    },
+    200,
+    request
+  );
+}
+
+async function handleSetStation(request, env, guildId) {
+  if (!sameSiteWrite(request)) return json({ error: "forbidden" }, 403, request);
+  const session = await getSession(request, env);
+  if (!session) return json({ error: "not logged in" }, 401, request);
+  if (!isSnowflake(guildId)) return json({ error: "bad server" }, 400, request);
+
+  // They must manage this server (checked at login) AND the bot must be in it.
+  if (!session.data.guilds.includes(guildId)) return json({ error: "you do not manage that server" }, 403, request);
+  const status = await env.STATS.get("admin:status", "json");
+  if (!status || !status.guilds.some((g) => g.id === guildId)) {
+    return json({ error: "the bot is not in that server" }, 404, request);
+  }
+
+  const parsed = await readBody(request);
+  if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+  const station = parsed.body && parsed.body.station;
+  if (typeof station !== "string" || !status.stations.some((s) => s.key === station)) {
+    return json({ error: "unknown station" }, 400, request);
+  }
+
+  const now = Date.now();
+  if (now - (session.data.last_command || 0) < COMMAND_COOLDOWN_MS) {
+    return json({ error: "slow down a little" }, 429, request);
+  }
+
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  const command = {
+    id: randomToken(8),
+    type: "set_station",
+    guild_id: guildId,
+    station,
+    by: session.data.id,
+    at: new Date(now).toISOString(),
+  };
+  queue[guildId] = command; // one waiting change per server: the newest wins
+  await env.STATS.put("cmds", JSON.stringify(queue));
+
+  session.data.last_command = now;
+  await env.STATS.put(session.key, JSON.stringify(session.data), { expirationTtl: SESSION_SECONDS });
+
+  return json({ ok: true, queued: command.id }, 200, request);
+}
+
+// ---------- owner only ----------
+
+async function handleAdminStatus(request, env) {
+  const session = await getSession(request, env);
+  if (!session) return json({ error: "not logged in" }, 401, request);
+  if (!isOwner(session, env)) return json({ error: "not allowed" }, 403, request);
+  const status = await env.STATS.get("admin:status", "json");
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  return json({ status, pending: Object.values(queue) }, 200, request);
+}
+
+// ---------- router ----------
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-
-    if (url.pathname !== "/stats") {
-      return json({ error: "not found" }, 404, request);
-    }
+    const path = url.pathname.replace(/\/+$/, "") || "/";
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
     }
 
-    // --- public read ---
-    if (request.method === "GET") {
-      const latest = await env.STATS.get("latest", "json");
-      if (!latest) return json({ error: "no data yet" }, 404, request, { "Cache-Control": "no-store" });
-      return json(latest, 200, request, { "Cache-Control": "public, max-age=30" });
-    }
+    try {
+      if (path === "/stats") return await handleStats(request, env);
+      if (path.startsWith("/bot/")) return await handleBot(request, env, path);
 
-    // --- authenticated write (the bot) ---
-    if (request.method === "POST") {
-      const auth = request.headers.get("Authorization") || "";
-      const expected = env.STATS_KEY;
-      if (!expected || !(await safeEqual(auth, `Bearer ${expected}`))) {
-        return json({ error: "unauthorized" }, 401, request);
+      if (path === "/auth/login" && request.method === "GET") return await handleLogin(request, env);
+      if (path === "/auth/callback" && request.method === "GET") return await handleCallback(request, env);
+      if (path === "/auth/logout" && request.method === "POST") return await handleLogout(request, env);
+
+      if (path === "/me" && request.method === "GET") {
+        if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
+        return await handleMe(request, env);
+      }
+      const stationMatch = path.match(/^\/guild\/([0-9]+)\/station$/);
+      if (stationMatch && request.method === "POST") {
+        if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
+        return await handleSetStation(request, env, stationMatch[1]);
+      }
+      if (path === "/admin/status" && request.method === "GET") {
+        if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
+        return await handleAdminStatus(request, env);
       }
 
-      const raw = await request.text();
-      if (raw.length > MAX_BODY_BYTES) return json({ error: "too large" }, 413, request);
-
-      let body;
-      try {
-        body = JSON.parse(raw);
-      } catch {
-        return json({ error: "invalid json" }, 400, request);
-      }
-
-      const clean = sanitize(body);
-      if (!clean) return json({ error: "invalid body" }, 400, request);
-
-      await env.STATS.put("latest", JSON.stringify(clean));
-      return json({ ok: true }, 200, request);
+      return json({ error: "not found" }, 404, request);
+    } catch (e) {
+      return json({ error: "server error" }, 500, request);
     }
-
-    return json({ error: "method not allowed" }, 405, request);
   },
 };
