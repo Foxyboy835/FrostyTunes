@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>News | Frosty Tunes</title>
+    <meta name="description" content="The latest updates, fixes and announcements for the Frosty Tunes Discord radio bot.">
+    <meta property="og:title" content="Frosty Tunes News">
+    <meta property="og:description" content="The latest updates, fixes and announcements for the Frosty Tunes Discord radio bot.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-blue: #0088ff;
+            --card-bg: rgba(15, 23, 42, 0.78);
+            --card-border: rgba(255, 255, 255, 0.12);
+            --text-light: #f8fafc;
+            --text-muted: #94a3b8;
+            --tag-new: #10b981;
+            --tag-fixed: #0088ff;
+            --tag-heads-up: #f59e0b;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Outfit', sans-serif; color: var(--text-light); line-height: 1.6;
+            background: linear-gradient(rgba(11, 17, 30, 0.85), rgba(11, 17, 30, 0.93)), url('../background.jpg') no-repeat center center fixed;
+            background-size: cover; background-color: #0b111e; min-height: 100vh;
+        }
+        a { color: inherit; }
+        header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 1rem 6%; border-bottom: 1px solid var(--card-border);
+            background: rgba(11, 17, 30, 0.85); backdrop-filter: blur(12px);
+        }
+        .logo { display: flex; align-items: center; gap: 0.6rem; font-weight: 800; font-size: 1.25rem; text-decoration: none; }
+        .logo img { width: 34px; height: 34px; border-radius: 8px; }
+        .home { color: var(--text-muted); text-decoration: none; padding: 0.35rem 0.8rem; border: 1px solid var(--card-border); border-radius: 10px; }
+        .home:hover { background: rgba(255,255,255,0.08); color: var(--text-light); }
+        main { max-width: 760px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+        h1 { font-size: 2rem; margin-bottom: 0.25rem; }
+        .sub { color: var(--text-muted); margin-bottom: 1.75rem; }
+        .post { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 1.25rem 1.4rem; margin-bottom: 1rem; }
+        .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 0.4rem; }
+        .tag { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.15rem 0.6rem; border-radius: 99px; color: #0b111e; }
+        .tag.new { background: var(--tag-new); }
+        .tag.fixed { background: var(--tag-fixed); color: #fff; }
+        .tag.heads-up { background: var(--tag-heads-up); }
+        .date { color: var(--text-muted); font-size: 0.85rem; }
+        .post h2 { font-size: 1.25rem; margin-bottom: 0.4rem; overflow-wrap: anywhere; }
+        .post p { white-space: pre-wrap; overflow-wrap: anywhere; color: #e2e8f0; }
+        .post a { color: #7cc4ff; }
+        .state { text-align: center; color: var(--text-muted); padding: 2.5rem 1rem; }
+        footer { text-align: center; color: var(--text-muted); font-size: 0.85rem; padding-bottom: 2rem; }
+        footer a { color: var(--text-muted); }
+    </style>
+</head>
+<body>
+    <header>
+        <a class="logo" href="/"><img src="../logo.png" alt="Frosty Tunes logo"> Frosty Tunes</a>
+        <a class="home" href="/">Home</a>
+    </header>
+
+    <main>
+        <h1>News</h1>
+        <p class="sub">What's new with Frosty Tunes.</p>
+        <div id="posts" aria-live="polite"><p class="state">Loading…</p></div>
+    </main>
+
+    <footer>Questions? Join the <a href="https://discord.gg/Gpg2RRKm7b">support server</a>.</footer>
+
+<script>
+(function () {
+    "use strict";
+    var API = "https://api.frostytunes.com";
+    var LABELS = { "new": "New", "fixed": "Fixed", "heads-up": "Heads up" };
+    var box = document.getElementById("posts");
+
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+
+    // Plain text only: line breaks are kept, and web addresses become links. Nothing is ever read as HTML.
+    function addText(parent, message) {
+        var parts = message.split(/(https?:\/\/[^\s<>"]+)/g);
+        parts.forEach(function (part, i) {
+            if (i % 2 === 1) {
+                var link = el("a", "", part);
+                link.href = part;
+                link.rel = "noopener noreferrer";
+                link.target = "_blank";
+                parent.appendChild(link);
+            } else if (part) {
+                parent.appendChild(document.createTextNode(part));
+            }
+        });
+    }
+
+    function formatDate(iso) {
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return "";
+        return d.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+    }
+
+    function render(posts) {
+        box.textContent = "";
+        if (!posts.length) {
+            box.appendChild(el("p", "state", "No updates yet. Check back soon!"));
+            return;
+        }
+        posts.forEach(function (p) {
+            var card = el("article", "post");
+            var meta = el("div", "meta");
+            var tag = LABELS[p.tag] ? p.tag : "new";
+            meta.appendChild(el("span", "tag " + tag, LABELS[tag]));
+            meta.appendChild(el("span", "date", formatDate(p.created)));
+            card.appendChild(meta);
+            card.appendChild(el("h2", "", p.title));
+            var body = el("p");
+            addText(body, p.body);
+            card.appendChild(body);
+            box.appendChild(card);
+        });
+    }
+
+    fetch(API + "/news").then(function (r) {
+        if (!r.ok) throw new Error("bad status");
+        return r.json();
+    }).then(function (data) {
+        render(Array.isArray(data.posts) ? data.posts : []);
+    }).catch(function () {
+        box.textContent = "";
+        box.appendChild(el("p", "state", "Could not load the news right now. Please try again in a minute."));
+    });
+})();
+</script>
+</body>
+</html>
