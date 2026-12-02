@@ -65,6 +65,22 @@
         .problems li { padding: 0.35rem 0; border-bottom: 1px solid var(--card-border); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; overflow-wrap: anywhere; }
         .ok { color: var(--accent-green); } .bad { color: var(--accent-red); } .warn { color: var(--accent-amber); }
         .small { font-size: 0.85rem; color: var(--text-muted); }
+        label { display: block; font-size: 0.85rem; color: var(--text-muted); margin: 0.7rem 0 0.25rem; }
+        input[type=text], select, textarea {
+            width: 100%; font: inherit; color: var(--text-light); background: rgba(255,255,255,0.06);
+            border: 1px solid var(--card-border); border-radius: 10px; padding: 0.55rem 0.7rem;
+        }
+        select option { color: #0f172a; }
+        textarea { min-height: 120px; resize: vertical; }
+        .row { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; margin-top: 0.8rem; }
+        .btn.danger { background: transparent; border: 1px solid var(--accent-red); color: var(--accent-red); padding: 0.35rem 0.8rem; font-weight: 400; }
+        .btn.danger:hover { background: rgba(239,68,68,0.15); }
+        .btn[disabled] { opacity: 0.6; cursor: wait; }
+        .newsitem { border-top: 1px solid var(--card-border); padding: 0.7rem 0; }
+        .newsitem .head { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
+        .tagpill { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; padding: 0.1rem 0.5rem; border-radius: 99px; background: var(--primary-blue); color: #fff; }
+        .tagpill.new { background: var(--accent-green); color: #0b111e; }
+        .tagpill.heads-up { background: var(--accent-amber); color: #0b111e; }
         [hidden] { display: none !important; }
     </style>
 </head>
@@ -81,7 +97,7 @@
 
     <main>
         <h1>Housekeeping</h1>
-        <p class="sub">Read-only view of the bot. Only the owner's Discord account can open this.</p>
+        <p class="sub">The bot at a glance, plus news posting. Only the owner's Discord account can open this.</p>
 
         <div class="card center" id="loading">Loading…</div>
 
@@ -111,6 +127,28 @@
                     <div class="stat"><div class="label">Maintenance</div><div class="value" id="s-maint">-</div></div>
                 </div>
                 <p class="small warn" id="stale" hidden style="margin-top:0.75rem"></p>
+            </div>
+
+            <div class="card">
+                <h2>News <span class="small">(shown on <a href="/news/" style="text-decoration:underline">frostytunes.com/news</a>)</span></h2>
+                <form id="news-form" autocomplete="off">
+                    <label for="n-title">Title</label>
+                    <input type="text" id="n-title" maxlength="100" required>
+                    <label for="n-tag">Type</label>
+                    <select id="n-tag">
+                        <option value="new">New</option>
+                        <option value="fixed">Fixed</option>
+                        <option value="heads-up">Heads up</option>
+                    </select>
+                    <label for="n-body">Message <span id="n-count"></span></label>
+                    <textarea id="n-body" maxlength="2000" required></textarea>
+                    <div class="row">
+                        <button class="btn" id="n-save" type="submit">Publish</button>
+                        <button class="btn ghost" id="n-cancel" type="button" hidden>Cancel edit</button>
+                        <span class="small" id="n-status" role="status"></span>
+                    </div>
+                </form>
+                <div id="news-list" style="margin-top:1rem"></div>
             </div>
 
             <div class="card">
@@ -175,6 +213,7 @@
             return;
         }
         only("panel");
+        if (!newsStarted) { newsStarted = true; loadNews(); }
 
         var playing = s.guilds.filter(function (g) { return g.playing; }).length;
         $("s-servers").textContent = s.guilds.length;
@@ -250,6 +289,121 @@
         fetch(API + "/auth/logout", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}" })
             .then(function () { location.href = location.pathname; });
     }
+
+    // ----- news -----
+    var posts = [];
+    var editingId = null;
+    var newsStarted = false;
+    var LABELS = { "new": "New", "fixed": "Fixed", "heads-up": "Heads up" };
+
+    function newsStatus(message, bad) {
+        var s = $("n-status");
+        s.textContent = message;
+        s.className = "small" + (bad ? " bad" : "");
+    }
+
+    function updateCount() {
+        $("n-count").textContent = "(" + $("n-body").value.length + " / 2000)";
+    }
+
+    function resetForm() {
+        editingId = null;
+        $("n-title").value = "";
+        $("n-body").value = "";
+        $("n-tag").value = "new";
+        $("n-save").textContent = "Publish";
+        $("n-cancel").hidden = true;
+        updateCount();
+    }
+
+    function renderNews() {
+        var list = $("news-list");
+        list.textContent = "";
+        if (!posts.length) {
+            list.appendChild(el("p", "small", "No updates yet."));
+            return;
+        }
+        posts.forEach(function (p) {
+            var item = el("div", "newsitem");
+            var head = el("div", "head");
+            head.appendChild(el("span", "tagpill " + p.tag, LABELS[p.tag] || p.tag));
+            head.appendChild(el("strong", "", p.title));
+            head.appendChild(el("span", "small", new Date(p.created).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) + (p.edited ? " (edited)" : "")));
+            item.appendChild(head);
+            var row = el("div", "row");
+            var edit = el("button", "btn ghost", "Edit");
+            edit.type = "button";
+            edit.addEventListener("click", function () {
+                editingId = p.id;
+                $("n-title").value = p.title;
+                $("n-body").value = p.body;
+                $("n-tag").value = p.tag;
+                $("n-save").textContent = "Save changes";
+                $("n-cancel").hidden = false;
+                updateCount();
+                newsStatus("");
+                $("n-title").focus();
+                $("news-form").scrollIntoView({ behavior: "smooth", block: "center" });
+            });
+            var del = el("button", "btn danger", "Delete");
+            del.type = "button";
+            del.addEventListener("click", function () {
+                if (del.dataset.sure !== "1") {
+                    del.dataset.sure = "1";
+                    del.textContent = "Really delete?";
+                    setTimeout(function () { del.dataset.sure = ""; del.textContent = "Delete"; }, 4000);
+                    return;
+                }
+                sendNews("/news/" + p.id + "/delete", {}, "Deleted.");
+            });
+            row.appendChild(edit);
+            row.appendChild(del);
+            item.appendChild(row);
+            list.appendChild(item);
+        });
+    }
+
+    function loadNews() {
+        fetch(API + "/news?t=" + Date.now()).then(function (r) { return r.json(); }).then(function (data) {
+            posts = Array.isArray(data.posts) ? data.posts : [];
+            renderNews();
+        }).catch(function () { newsStatus("Could not load the news list.", true); });
+    }
+
+    function sendNews(path, payload, doneMessage) {
+        var save = $("n-save");
+        save.disabled = true;
+        newsStatus("Saving…");
+        fetch(API + path, {
+            method: "POST", credentials: "include",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+        }).then(function (r) {
+            return r.json().then(function (data) { return { ok: r.ok, status: r.status, data: data }; });
+        }).then(function (res) {
+            save.disabled = false;
+            if (!res.ok) {
+                newsStatus(res.status === 401 ? "You were logged out. Refresh the page and log in again." : (res.data.error || "Could not save."), true);
+                return;
+            }
+            if (path === "/news" || /^\/news\/[0-9a-f]{8}$/.test(path)) resetForm();
+            newsStatus(doneMessage);
+            loadNews();
+        }).catch(function () {
+            save.disabled = false;
+            newsStatus("Could not reach the Worker. Try again.", true);
+        });
+    }
+
+    $("news-form").addEventListener("submit", function (event) {
+        event.preventDefault();
+        var payload = { title: $("n-title").value.trim(), body: $("n-body").value.trim(), tag: $("n-tag").value };
+        if (!payload.title || !payload.body) { newsStatus("Add a title and a message.", true); return; }
+        if (editingId) sendNews("/news/" + editingId, payload, "Saved.");
+        else sendNews("/news", payload, "Published! It is live on the news page.");
+    });
+    $("n-cancel").addEventListener("click", function () { resetForm(); newsStatus(""); });
+    $("n-body").addEventListener("input", updateCount);
+    updateCount();
 
     $("refresh").addEventListener("click", load);
     $("retry").addEventListener("click", load);

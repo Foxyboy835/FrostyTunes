@@ -1,4 +1,4 @@
-// Frosty Tunes Worker v2 (Cloudflare Worker)
+// Frosty Tunes Worker v3 (Cloudflare Worker)
 //
 // Public (as before):
 //   GET  /stats                 latest counts-only snapshot for the website
@@ -18,8 +18,14 @@
 //   GET  /me                          who they are + the servers they manage that the bot is in
 //   POST /guild/:id/station {station}  queue a station change for one of those servers
 //
+// News (the public page frostytunes.com/news):
+//   GET  /news                        public list of updates, newest first
+//
 // Owner only (OWNER_ID):
 //   GET  /admin/status                everything the bot reported
+//   POST /news                        publish an update {title, body, tag}
+//   POST /news/:id                    edit one
+//   POST /news/:id/delete             remove one
 //
 // Bindings: KV "STATS"; secrets STATS_KEY, DISCORD_CLIENT_SECRET; variables DISCORD_CLIENT_ID, OWNER_ID.
 
@@ -34,6 +40,10 @@ const MAX_STATIONS = 25;
 const MAX_GUILDS = 500;
 const COOKIE = "ft_session";
 const STATE_COOKIE = "ft_state";
+const MAX_NEWS_POSTS = 100;
+const NEWS_TAGS = ["new", "fixed", "heads-up"];
+const NEWS_TITLE_MAX = 100;
+const NEWS_BODY_MAX = 2000;
 
 // ---------- small helpers ----------
 
@@ -475,6 +485,63 @@ async function handleAdminStatus(request, env) {
   return json({ status, pending: Object.values(queue) }, 200, request);
 }
 
+// ---------- news ----------
+
+function cleanNews(body) {
+  if (!body || typeof body !== "object") return null;
+  const title = text(body.title, NEWS_TITLE_MAX).trim();
+  const message = text(body.body, NEWS_BODY_MAX).trim();
+  const tag = NEWS_TAGS.includes(body.tag) ? body.tag : null;
+  if (!title || !message || !tag) return null;
+  return { title, body: message, tag };
+}
+
+async function handleNewsList(request, env) {
+  const posts = (await env.STATS.get("news", "json")) || [];
+  return json({ posts }, 200, request, { "Cache-Control": "public, max-age=60" });
+}
+
+async function requireOwnerWrite(request, env) {
+  if (!onApiHost(request)) return { response: json({ error: "use the api address" }, 400, request) };
+  if (!sameSiteWrite(request)) return { response: json({ error: "forbidden" }, 403, request) };
+  const session = await getSession(request, env);
+  if (!session) return { response: json({ error: "not logged in" }, 401, request) };
+  if (!isOwner(session, env)) return { response: json({ error: "not allowed" }, 403, request) };
+  return { session };
+}
+
+async function handleNewsWrite(request, env, id, action) {
+  const gate = await requireOwnerWrite(request, env);
+  if (gate.response) return gate.response;
+
+  const posts = (await env.STATS.get("news", "json")) || [];
+
+  if (action === "delete") {
+    const next = posts.filter((p) => p.id !== id);
+    if (next.length === posts.length) return json({ error: "not found" }, 404, request);
+    await env.STATS.put("news", JSON.stringify(next));
+    return json({ ok: true }, 200, request);
+  }
+
+  const read = await readBody(request);
+  if (read.error) return json({ error: read.error }, read.status, request);
+  const clean = cleanNews(read.body);
+  if (!clean) return json({ error: "needs a title, a message and a tag (new, fixed or heads-up)" }, 400, request);
+
+  if (id) {
+    const post = posts.find((p) => p.id === id);
+    if (!post) return json({ error: "not found" }, 404, request);
+    Object.assign(post, clean, { edited: new Date().toISOString() });
+    await env.STATS.put("news", JSON.stringify(posts));
+    return json({ ok: true, post }, 200, request);
+  }
+
+  const post = { id: randomToken(4), ...clean, created: new Date().toISOString() };
+  const next = [post, ...posts].slice(0, MAX_NEWS_POSTS);
+  await env.STATS.put("news", JSON.stringify(next));
+  return json({ ok: true, post }, 200, request);
+}
+
 // ---------- router ----------
 
 export default {
@@ -502,6 +569,12 @@ export default {
       if (stationMatch && request.method === "POST") {
         if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
         return await handleSetStation(request, env, stationMatch[1]);
+      }
+      if (path === "/news" && request.method === "GET") return await handleNewsList(request, env);
+      if (path === "/news" && request.method === "POST") return await handleNewsWrite(request, env, null, "publish");
+      const newsMatch = path.match(/^\/news\/([0-9a-f]{8})(\/delete)?$/);
+      if (newsMatch && request.method === "POST") {
+        return await handleNewsWrite(request, env, newsMatch[1], newsMatch[2] ? "delete" : "edit");
       }
       if (path === "/admin/status" && request.method === "GET") {
         if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
