@@ -81,6 +81,11 @@
         .tagpill { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; padding: 0.1rem 0.5rem; border-radius: 99px; background: var(--primary-blue); color: #fff; }
         .tagpill.new { background: var(--accent-green); color: #0b111e; }
         .tagpill.heads-up { background: var(--accent-amber); color: #0b111e; }
+        .session { font-variant-numeric: tabular-nums; font-size: 0.85rem; color: var(--text-muted); padding: 0.25rem 0.7rem; border: 1px solid var(--card-border); border-radius: 99px; }
+        .session.soon { color: #0b111e; background: var(--accent-amber); border-color: var(--accent-amber); font-weight: 600; }
+        .session.over { color: #fff; background: var(--accent-red); border-color: var(--accent-red); font-weight: 600; }
+        .session-note { font-size: 0.85rem; color: var(--text-muted); margin: -1rem 0 1.5rem; }
+        .session-note a { text-decoration: underline; }
         [hidden] { display: none !important; }
     </style>
 </head>
@@ -88,6 +93,7 @@
     <header>
         <a class="logo" href="/"><img src="../logo.png" alt="Frosty Tunes logo"> Housekeeping</a>
         <div class="tools" id="tools" hidden>
+            <span class="session" id="session" title="For security you are logged out automatically after 1 hour." hidden></span>
             <span class="small" id="updated"></span>
             <button class="btn ghost" id="refresh" type="button">Refresh</button>
             <a class="btn ghost" href="/dashboard/">Dashboard</a>
@@ -98,6 +104,8 @@
     <main>
         <h1>Housekeeping</h1>
         <p class="sub">The bot at a glance, plus news posting. Only the owner's Discord account can open this.</p>
+
+        <p class="session-note" id="session-note" hidden>For security, you are logged out automatically 1 hour after logging in. The countdown is in the top bar. Anything you type in the news form is saved in this browser as a draft.</p>
 
         <div class="card center" id="loading">Loading…</div>
 
@@ -188,7 +196,50 @@
     function only(which) {
         ["loading", "login", "denied", "error", "panel"].forEach(function (id) { $(id).hidden = id !== which; });
         $("tools").hidden = which !== "panel";
+        $("session-note").hidden = which !== "panel";
     }
+
+    // ----- login countdown -----
+    var expiresAt = null;
+    var ended = false;
+
+    function formatLeft(seconds) {
+        var m = Math.floor(seconds / 60), s = seconds % 60;
+        return m + ":" + (s < 10 ? "0" : "") + s;
+    }
+
+    function tickSession() {
+        var pill = $("session");
+        if (expiresAt === null) { pill.hidden = true; return; }
+        pill.hidden = false;
+        var left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
+        if (left > 0) {
+            pill.className = "session" + (left <= 300 ? " soon" : "");
+            pill.textContent = (left <= 300 ? "Logging out in " : "Auto log-out in ") + formatLeft(left);
+            return;
+        }
+        if (!ended) {
+            ended = true;
+            pill.className = "session over";
+            pill.textContent = "";
+            pill.appendChild(document.createTextNode("Logged out. "));
+            var link = document.createElement("a");
+            link.href = API + "/auth/login?next=housekeeping";
+            link.textContent = "Log in again";
+            link.style.textDecoration = "underline";
+            pill.appendChild(link);
+            newsStatus("Your session ended. Your draft is saved: log in again and it will be here.", true);
+        }
+    }
+
+    function setExpiry(secondsLeft) {
+        if (typeof secondsLeft !== "number") { expiresAt = null; ended = false; tickSession(); return; }
+        expiresAt = Date.now() + secondsLeft * 1000;
+        ended = secondsLeft <= 0;
+        tickSession();
+    }
+
+    setInterval(tickSession, 1000);
 
     function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -206,6 +257,7 @@
     }
 
     function render(data) {
+        setExpiry(data.session_seconds_left);
         var s = data.status;
         if (!s) {
             $("error-text").textContent = "The bot has not reported in yet.";
@@ -273,7 +325,10 @@
 
     function load() {
         fetch(API + "/admin/status", { credentials: "include" }).then(function (r) {
-            if (r.status === 401) { only("login"); return null; }
+            if (r.status === 401) {
+                if (!$("panel").hidden) { expiresAt = Date.now(); ended = false; tickSession(); return null; }
+                only("login"); return null;
+            }
             if (r.status === 403) { only("denied"); return null; }
             if (!r.ok) throw new Error("bad status");
             return r.json();
@@ -306,11 +361,31 @@
         $("n-count").textContent = "(" + $("n-body").value.length + " / 2000)";
     }
 
+    var DRAFT_KEY = "ft_news_draft";
+    function readDraft() {
+        try {
+            var d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+            return d && typeof d === "object" ? d : null;
+        } catch (e) { return null; }
+    }
+    function saveDraft() {
+        if (editingId) return;   // an edit is not a new draft
+        try {
+            var title = $("n-title").value, body = $("n-body").value;
+            if (!title && !body) localStorage.removeItem(DRAFT_KEY);
+            else localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: title, body: body, tag: $("n-tag").value }));
+        } catch (e) { /* private browsing or blocked storage: the form still works */ }
+    }
+    function clearDraft() {
+        try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
+    }
+
     function resetForm() {
         editingId = null;
-        $("n-title").value = "";
-        $("n-body").value = "";
-        $("n-tag").value = "new";
+        var draft = readDraft();
+        $("n-title").value = draft && typeof draft.title === "string" ? draft.title.slice(0, 100) : "";
+        $("n-body").value = draft && typeof draft.body === "string" ? draft.body.slice(0, 2000) : "";
+        $("n-tag").value = draft && ["new", "fixed", "heads-up"].indexOf(draft.tag) >= 0 ? draft.tag : "new";
         $("n-save").textContent = "Publish";
         $("n-cancel").hidden = true;
         updateCount();
@@ -385,6 +460,7 @@
                 newsStatus(res.status === 401 ? "You were logged out. Refresh the page and log in again." : (res.data.error || "Could not save."), true);
                 return;
             }
+            if (path === "/news") clearDraft();   // published: the draft is no longer needed
             if (path === "/news" || /^\/news\/[0-9a-f]{8}$/.test(path)) resetForm();
             newsStatus(doneMessage);
             loadNews();
@@ -403,7 +479,9 @@
     });
     $("n-cancel").addEventListener("click", function () { resetForm(); newsStatus(""); });
     $("n-body").addEventListener("input", updateCount);
-    updateCount();
+    ["n-title", "n-body", "n-tag"].forEach(function (id) { $(id).addEventListener("input", saveDraft); });
+    resetForm();   // brings back a saved draft, if there is one
+    if (readDraft()) newsStatus("Draft restored.");
 
     $("refresh").addEventListener("click", load);
     $("retry").addEventListener("click", load);
