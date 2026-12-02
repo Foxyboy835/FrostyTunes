@@ -1,4 +1,4 @@
-// Frosty Tunes Worker v3 (Cloudflare Worker)
+// Frosty Tunes Worker v3.1 (Cloudflare Worker)
 //
 // Public (as before):
 //   GET  /stats                 latest counts-only snapshot for the website
@@ -371,6 +371,7 @@ async function handleCallback(request, env) {
     username: text(user.global_name || user.username, 80),
     guilds: guilds.filter((g) => isSnowflake(String(g.id)) && canManage(g)).map((g) => String(g.id)),
     last_command: 0,
+    expires: Date.now() + SESSION_SECONDS * 1000,
   };
   const sessionId = randomToken(32);
   await env.STATS.put(`sess:${sessionId}`, JSON.stringify(session), { expirationTtl: SESSION_SECONDS });
@@ -399,6 +400,13 @@ async function handleLogout(request, env) {
 
 // ---------- logged-in users ----------
 
+// How long this login has left, so the pages can show a countdown (null for logins made before this existed).
+function secondsLeft(session) {
+  const expires = Number(session.data.expires);
+  if (!Number.isFinite(expires) || expires <= 0) return null;
+  return Math.max(0, Math.round((expires - Date.now()) / 1000));
+}
+
 function isOwner(session, env) {
   return Boolean(env.OWNER_ID) && session.data.id === String(env.OWNER_ID);
 }
@@ -422,6 +430,7 @@ async function handleMe(request, env) {
       id: session.data.id,
       username: session.data.username,
       is_owner: isOwner(session, env),
+      session_seconds_left: secondsLeft(session),
       stations: status ? status.stations : [],
       guilds,
       status_age_seconds: status ? Math.max(0, Math.round((Date.now() - Date.parse(status.received_at)) / 1000)) : null,
@@ -469,6 +478,7 @@ async function handleSetStation(request, env, guildId) {
   await env.STATS.put("cmds", JSON.stringify(queue));
 
   session.data.last_command = now;
+  session.data.expires = now + SESSION_SECONDS * 1000; // saving the session restarts its hour, so the countdown must too
   await env.STATS.put(session.key, JSON.stringify(session.data), { expirationTtl: SESSION_SECONDS });
 
   return json({ ok: true, queued: command.id }, 200, request);
@@ -482,7 +492,7 @@ async function handleAdminStatus(request, env) {
   if (!isOwner(session, env)) return json({ error: "not allowed" }, 403, request);
   const status = await env.STATS.get("admin:status", "json");
   const queue = (await env.STATS.get("cmds", "json")) || {};
-  return json({ status, pending: Object.values(queue) }, 200, request);
+  return json({ status, pending: Object.values(queue), session_seconds_left: secondsLeft(session) }, 200, request);
 }
 
 // ---------- news ----------
