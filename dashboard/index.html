@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Dashboard | Frosty Tunes</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-blue: #0088ff;
+            --primary-hover: #0066cc;
+            --bg-dark: #0b111e;
+            --card-bg: rgba(15, 23, 42, 0.78);
+            --card-border: rgba(255, 255, 255, 0.12);
+            --text-light: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-amber: #f59e0b;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Outfit', sans-serif;
+            color: var(--text-light);
+            line-height: 1.6;
+            background: linear-gradient(rgba(11, 17, 30, 0.8), rgba(11, 17, 30, 0.9)), url('../background.jpg') no-repeat center center fixed;
+            background-size: cover;
+            background-color: #0b111e;
+            min-height: 100vh;
+        }
+        a { color: inherit; text-decoration: none; }
+        header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 1rem 6%; border-bottom: 1px solid var(--card-border);
+            background: rgba(11, 17, 30, 0.85); backdrop-filter: blur(12px);
+        }
+        .logo { display: flex; align-items: center; gap: 0.6rem; font-weight: 800; font-size: 1.25rem; }
+        .logo img { width: 34px; height: 34px; border-radius: 8px; }
+        .who { display: flex; align-items: center; gap: 0.9rem; font-size: 0.95rem; color: var(--text-muted); }
+        main { max-width: 860px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+        h1 { font-size: 1.8rem; margin-bottom: 0.25rem; }
+        .sub { color: var(--text-muted); margin-bottom: 1.5rem; }
+        .card {
+            background: var(--card-bg); border: 1px solid var(--card-border);
+            border-radius: 16px; padding: 1.25rem; margin-bottom: 1rem;
+        }
+        .center { text-align: center; padding: 2.5rem 1.25rem; }
+        .btn {
+            display: inline-block; border: 0; cursor: pointer; font: inherit; font-weight: 600;
+            background: var(--primary-blue); color: #fff; padding: 0.6rem 1.2rem; border-radius: 10px;
+        }
+        .btn:hover { background: var(--primary-hover); }
+        .btn:disabled { opacity: 0.55; cursor: default; }
+        .btn.ghost { background: transparent; border: 1px solid var(--card-border); color: var(--text-light); padding: 0.35rem 0.8rem; font-weight: 400; }
+        .btn.ghost:hover { background: rgba(255,255,255,0.08); }
+        .guild { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+        .guild img, .guild .ph {
+            width: 52px; height: 52px; border-radius: 14px; flex: none; background: rgba(255,255,255,0.08);
+            display: flex; align-items: center; justify-content: center; font-weight: 800;
+        }
+        .guild .info { flex: 1 1 200px; min-width: 0; }
+        .guild .name { font-weight: 700; font-size: 1.1rem; overflow-wrap: anywhere; }
+        .guild .meta { color: var(--text-muted); font-size: 0.9rem; }
+        .controls { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.75rem; width: 100%; }
+        select {
+            font: inherit; color: var(--text-light); background: rgba(255,255,255,0.08);
+            border: 1px solid var(--card-border); border-radius: 10px; padding: 0.5rem 0.7rem; min-width: 220px; max-width: 100%;
+        }
+        select option { color: #0b111e; }
+        .msg { font-size: 0.9rem; margin-top: 0.5rem; width: 100%; }
+        .ok { color: var(--accent-green); }
+        .bad { color: var(--accent-red); }
+        .warn { color: var(--accent-amber); }
+        .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--text-muted); }
+        .dot.on { background: var(--accent-green); }
+        .dot.off { background: var(--accent-red); }
+        .small { font-size: 0.85rem; color: var(--text-muted); }
+        [hidden] { display: none !important; }
+        @media (max-width: 600px) { header { padding: 0.8rem 4%; } .who span.name { display: none; } }
+    </style>
+</head>
+<body>
+    <header>
+        <a class="logo" href="/"><img src="../logo.png" alt="Frosty Tunes logo"> Frosty Tunes</a>
+        <div class="who" id="who" hidden>
+            <span class="name" id="who-name"></span>
+            <a class="btn ghost" id="admin-link" href="/housekeeping/" hidden>Admin</a>
+            <button class="btn ghost" id="logout" type="button">Log out</button>
+        </div>
+    </header>
+
+    <main>
+        <h1>Server dashboard</h1>
+        <p class="sub">Choose which station Frosty Tunes plays in the servers you manage.</p>
+
+        <div class="card center" id="loading">Loading…</div>
+
+        <div class="card center" id="login" hidden>
+            <p style="margin-bottom:1rem">Log in with Discord to see the servers you manage.</p>
+            <a class="btn" id="login-btn" href="https://api.frostytunes.com/auth/login?next=dashboard">Log in with Discord</a>
+            <p class="small" style="margin-top:1rem">We only see your name and the list of servers you are in. Nothing else is stored.</p>
+            <p class="bad" id="login-error" style="margin-top:0.75rem" hidden>Login did not work. Please try again.</p>
+        </div>
+
+        <div id="empty" class="card" hidden>
+            <p><strong>No servers to show.</strong></p>
+            <p class="small" style="margin-top:0.4rem">You need the <em>Manage Server</em> permission, and Frosty Tunes has to be in the server. If you just added the bot, give it a few minutes, then refresh.</p>
+        </div>
+
+        <div id="guilds"></div>
+        <p class="small" id="age" hidden></p>
+    </main>
+
+<script>
+(function () {
+    "use strict";
+    var API = "https://api.frostytunes.com";
+    var $ = function (id) { return document.getElementById(id); };
+    var me = null;
+
+    function show(id, on) { $(id).hidden = !on; }
+
+    function api(path, options) {
+        options = options || {};
+        options.credentials = "include";
+        return fetch(API + path, options);
+    }
+
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+
+    function stationName(key) {
+        for (var i = 0; i < me.stations.length; i++) if (me.stations[i].key === key) return me.stations[i].name;
+        return key;
+    }
+
+    function renderGuild(g) {
+        var card = el("div", "card");
+        var row = el("div", "guild");
+
+        if (g.icon) {
+            var img = document.createElement("img");
+            img.src = "https://cdn.discordapp.com/icons/" + encodeURIComponent(g.id) + "/" + encodeURIComponent(g.icon) + ".png?size=64";
+            img.alt = "";
+            row.appendChild(img);
+        } else {
+            row.appendChild(el("div", "ph", (g.name || "?").charAt(0).toUpperCase()));
+        }
+
+        var info = el("div", "info");
+        info.appendChild(el("div", "name", g.name));
+        var meta = el("div", "meta");
+        var dot = el("span", "dot " + (g.playing ? "on" : ""));
+        meta.appendChild(dot);
+        var line;
+        if (g.channel) line = (g.playing ? "Playing in " : "In ") + g.channel;
+        else line = "Not in a voice channel (use /play)";
+        meta.appendChild(document.createTextNode(line + " · " + stationName(g.station)));
+        info.appendChild(meta);
+        row.appendChild(info);
+        card.appendChild(row);
+
+        var controls = el("div", "controls");
+        var select = document.createElement("select");
+        select.setAttribute("aria-label", "Station for " + g.name);
+        me.stations.forEach(function (s) {
+            var o = document.createElement("option");
+            o.value = s.key;
+            o.textContent = s.name + (s.genre ? " — " + s.genre : "");
+            if (s.key === (g.pending || g.station)) o.selected = true;
+            select.appendChild(o);
+        });
+        var button = el("button", "btn", "Apply");
+        button.type = "button";
+        var message = el("div", "msg");
+        if (g.pending) {
+            message.className = "msg warn";
+            message.textContent = "Change to " + stationName(g.pending) + " is on its way…";
+        }
+
+        button.addEventListener("click", function () {
+            button.disabled = true;
+            message.className = "msg";
+            message.textContent = "Sending…";
+            api("/guild/" + encodeURIComponent(g.id) + "/station", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ station: select.value })
+            }).then(function (r) {
+                return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+            }).then(function (res) {
+                if (res.ok) {
+                    message.className = "msg ok";
+                    message.textContent = "Sent. Frosty Tunes will switch within about 30 seconds.";
+                    setTimeout(load, 40000);
+                } else {
+                    message.className = "msg bad";
+                    message.textContent = res.data && res.data.error ? "Not changed: " + res.data.error : "Not changed.";
+                }
+            }).catch(function () {
+                message.className = "msg bad";
+                message.textContent = "Could not reach the server. Try again.";
+            }).then(function () {
+                setTimeout(function () { button.disabled = false; }, 5000);
+            });
+        });
+
+        controls.appendChild(select);
+        controls.appendChild(button);
+        controls.appendChild(message);
+        card.appendChild(controls);
+        return card;
+    }
+
+    function render() {
+        show("loading", false);
+        show("login", false);
+        show("who", true);
+        $("who-name").textContent = me.username;
+        show("admin-link", me.is_owner === true);
+
+        var list = $("guilds");
+        list.textContent = "";
+        show("empty", me.guilds.length === 0);
+        me.guilds.forEach(function (g) { list.appendChild(renderGuild(g)); });
+
+        var age = $("age");
+        if (typeof me.status_age_seconds === "number" && me.status_age_seconds > 900) {
+            age.hidden = false;
+            age.className = "small warn";
+            age.textContent = "Frosty Tunes has not reported in for a while, so what you see may be out of date.";
+        } else {
+            age.hidden = true;
+        }
+    }
+
+    function load() {
+        api("/me").then(function (r) {
+            if (r.status === 401) { me = null; showLogin(); return null; }
+            if (!r.ok) throw new Error("bad status");
+            return r.json();
+        }).then(function (data) {
+            if (data) { me = data; render(); }
+        }).catch(function () {
+            show("loading", false);
+            show("login", true);
+            $("login-error").hidden = false;
+            $("login-error").textContent = "Could not reach Frosty Tunes right now. Please try again in a minute.";
+        });
+    }
+
+    function showLogin() {
+        show("loading", false);
+        show("who", false);
+        $("guilds").textContent = "";
+        show("empty", false);
+        show("login", true);
+        if (/[?&]error=/.test(location.search)) $("login-error").hidden = false;
+    }
+
+    $("logout").addEventListener("click", function () {
+        api("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+            .then(function () { location.href = location.pathname; });
+    });
+
+    load();
+})();
+</script>
+</body>
+</html>
