@@ -40,7 +40,7 @@
         .logo { display: flex; align-items: center; gap: 0.6rem; font-weight: 800; font-size: 1.25rem; }
         .logo img { width: 34px; height: 34px; border-radius: 8px; }
         .tools { display: flex; gap: 0.6rem; align-items: center; }
-        main { max-width: 1000px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+        main { max-width: 1180px; margin: 0 auto; padding: 2rem 1rem 4rem; }
         h1 { font-size: 1.8rem; margin-bottom: 0.25rem; }
         h2 { font-size: 1.05rem; margin-bottom: 0.7rem; }
         .sub { color: var(--text-muted); margin-bottom: 1.5rem; }
@@ -99,6 +99,25 @@
         .preview { border: 1px dashed var(--card-border); border-radius: 10px; padding: 0.7rem 0.9rem; margin-top: 0.4rem; min-height: 2.5rem; }
         .newshead { margin: 1rem 0 0.2rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
         .tagpill.sched { background: var(--accent-amber); color: #0b111e; }
+        .layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+        .side { position: sticky; top: 1rem; display: flex; flex-direction: column; gap: 0.3rem; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 0.6rem; }
+        .tab { display: flex; align-items: center; gap: 0.6rem; width: 100%; text-align: left; font: inherit; font-weight: 600; color: var(--text-muted); background: transparent; border: 0; border-radius: 10px; padding: 0.6rem 0.8rem; cursor: pointer; }
+        .tab:hover { background: rgba(255,255,255,0.07); color: var(--text-light); }
+        .tab[aria-selected=true] { background: var(--primary-blue); color: #fff; }
+        .tab .ico { width: 1.2rem; text-align: center; }
+        .tab .badge { margin-left: auto; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-amber); }
+        .tab .badge.red { background: var(--accent-red); }
+        .view h2.page { font-size: 1.3rem; margin-bottom: 0.9rem; }
+        .banner { border-radius: 12px; padding: 0.7rem 1rem; margin-bottom: 1rem; font-size: 0.92rem; background: rgba(245,158,11,0.15); border: 1px solid var(--accent-amber); }
+        .btn.warnbtn { background: var(--accent-amber); color: #0b111e; }
+        .btn.warnbtn:hover { background: #d98a06; }
+        .btn.sm { padding: 0.25rem 0.7rem; font-size: 0.85rem; }
+        .searchbox { margin-bottom: 0.7rem; }
+        @media (max-width: 760px) {
+            .layout { grid-template-columns: minmax(0, 1fr); }
+            .side { position: static; flex-direction: row; overflow-x: auto; }
+            .tab { width: auto; white-space: nowrap; }
+        }
         [hidden] { display: none !important; }
     </style>
 </head>
@@ -117,6 +136,8 @@
     <main>
         <h1>Housekeeping</h1>
         <p class="sub">The bot at a glance, plus news posting. Only the owner's Discord account can open this.</p>
+
+        <div class="banner" id="maint-banner" hidden><strong>Maintenance mode is ON.</strong> Visitors see a pop-up. Turn it off in the Control panel.</div>
 
         <p class="session-note" id="session-note" hidden>For security, you are logged out automatically 1 hour after logging in. The countdown is in the top bar. Anything you type in the news form is saved in this browser as a draft.</p>
 
@@ -138,7 +159,17 @@
             <p style="margin-top:1rem"><button class="btn ghost" id="retry" type="button">Try again</button></p>
         </div>
 
-        <div id="panel" hidden>
+        <div id="panel" class="layout" hidden>
+            <nav class="side" role="tablist" aria-label="Housekeeping sections">
+                <button class="tab" role="tab" data-view="overview"><span class="ico">&#9776;</span> Overview</button>
+                <button class="tab" role="tab" data-view="servers"><span class="ico">&#9873;</span> Servers</button>
+                <button class="tab" role="tab" data-view="news"><span class="ico">&#9998;</span> News <span class="badge" id="dot-news" hidden title="Unsaved draft"></span></button>
+                <button class="tab" role="tab" data-view="control"><span class="ico">&#9881;</span> Control panel <span class="badge" id="dot-control" hidden title="Maintenance is on"></span></button>
+                <button class="tab" role="tab" data-view="activity"><span class="ico">&#9888;</span> Activity <span class="badge red" id="dot-activity" hidden title="Recent errors"></span></button>
+            </nav>
+            <div class="views">
+            <section class="view" id="view-overview" role="tabpanel" hidden>
+                <h2 class="page">Overview</h2>
             <div class="card">
                 <h2>Bot</h2>
                 <div class="grid">
@@ -150,6 +181,28 @@
                 <p class="small warn" id="stale" hidden style="margin-top:0.75rem"></p>
             </div>
 
+            <div class="card">
+                <h2>Music servers</h2>
+                <div id="nodes"></div>
+            </div>
+
+            </section>
+            <section class="view" id="view-servers" role="tabpanel" hidden>
+                <h2 class="page">Servers</h2>
+            <div class="card">
+                <h2>Servers</h2>
+                <input type="text" class="searchbox" id="srv-search" placeholder="Search servers…" aria-label="Search servers">
+                <div class="tablewrap">
+                    <table>
+                        <thead><tr><th>Name</th><th>Voice channel</th><th>Station</th><th>State</th><th>ID</th><th></th></tr></thead>
+                        <tbody id="guild-rows"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            </section>
+            <section class="view" id="view-news" role="tabpanel" hidden>
+                <h2 class="page">News</h2>
             <div class="card">
                 <h2>News <span class="small">(shown on <a href="/news/" style="text-decoration:underline">frostytunes.com/news</a>)</span></h2>
                 <form id="news-form" autocomplete="off">
@@ -187,21 +240,32 @@
                 <div id="news-list" style="margin-top:1rem"></div>
             </div>
 
+            </section>
+            <section class="view" id="view-control" role="tabpanel" hidden>
+                <h2 class="page">Control panel</h2>
             <div class="card">
-                <h2>Music servers</h2>
-                <div id="nodes"></div>
-            </div>
-
-            <div class="card">
-                <h2>Servers</h2>
-                <div class="tablewrap">
-                    <table>
-                        <thead><tr><th>Name</th><th>Voice channel</th><th>Station</th><th>State</th><th>ID</th></tr></thead>
-                        <tbody id="guild-rows"></tbody>
-                    </table>
+                <h2>Maintenance mode</h2>
+                <p class="small" id="m-state">Loading…</p>
+                <label for="m-message">Message shown to visitors (optional, max 300)</label>
+                <textarea id="m-message" maxlength="300" style="min-height:80px" placeholder="Leave empty for the standard message."></textarea>
+                <p class="small" style="margin-top:0.5rem">While on, the website and dashboard show a pop-up, and the bot switches to maintenance mode (its status in Discord changes too).</p>
+                <div class="row">
+                    <button class="btn warnbtn" id="m-toggle" type="button">Turn on</button>
+                    <span class="small" id="m-status" role="status"></span>
                 </div>
             </div>
 
+            <div class="card">
+                <h2>Rejoin voice</h2>
+                <p class="small">Makes the bot leave and rejoin the voice channel. Use it when a server is silent or stuck. Each server is quiet for a few seconds. For one server, use the Rejoin button in the Servers tab.</p>
+                <div class="row">
+                    <button class="btn" id="rejoin-all" type="button">Rejoin all servers</button>
+                    <span class="small" id="r-status" role="status"></span>
+                </div>
+            </div>
+            </section>
+            <section class="view" id="view-activity" role="tabpanel" hidden>
+                <h2 class="page">Activity</h2>
             <div class="card">
                 <h2>Waiting dashboard changes</h2>
                 <div id="pending" class="small">None.</div>
@@ -210,6 +274,8 @@
             <div class="card">
                 <h2>Recent warnings and errors</h2>
                 <ul class="problems" id="problems"></ul>
+            </div>
+            </section>
             </div>
         </div>
     </main>
@@ -333,8 +399,27 @@
             var state = g.fallback ? "Fallback audio" : (g.playing ? "Playing" : (g.channel ? "Silent" : "Not in voice"));
             tr.appendChild(el("td", g.fallback ? "warn" : (g.playing ? "ok" : (g.channel ? "bad" : "")), state));
             tr.appendChild(el("td", "mono", g.id));
+            var act = el("td");
+            var rj = el("button", "btn ghost sm", "Rejoin");
+            rj.type = "button";
+            rj.title = "Leave and rejoin voice in " + g.name;
+            rj.disabled = !g.channel;
+            rj.addEventListener("click", function () {
+                rj.disabled = true;
+                adminPost("/admin/rejoin", { guild_id: g.id }).then(function (res) {
+                    rj.textContent = res.ok ? "Queued" : "Failed";
+                    setTimeout(function () { rj.textContent = "Rejoin"; rj.disabled = !g.channel; }, 4000);
+                });
+            });
+            act.appendChild(rj);
+            tr.appendChild(act);
+            tr.dataset.search = (g.name + " " + g.id).toLowerCase();
             rows.appendChild(tr);
         });
+
+        filterServers();
+        $("dot-activity").hidden = !s.errors.length;
+        setMaintenance(data.maintenance);
 
         var pending = $("pending");
         pending.textContent = "";
@@ -343,6 +428,8 @@
                 var line;
                 if (c.type === "announce_news") line = "Announce news: " + (c.title || c.post_id);
                 else if (c.type === "edit_news") line = "Update announcement: " + (c.title || c.post_id);
+                else if (c.type === "set_maintenance") line = "Maintenance mode: " + (c.on ? "turn on" : "turn off");
+                else if (c.type === "rejoin") line = c.all ? "Rejoin voice in all servers" : "Rejoin voice in " + c.guild_id;
                 else line = c.guild_id + " → " + (names[c.station] || c.station) + " (by " + c.by + ")";
                 pending.appendChild(el("div", "", line));
             });
@@ -472,6 +559,7 @@
             var title = $("n-title").value, body = $("n-body").value;
             if (!title && !body) localStorage.removeItem(DRAFT_KEY);
             else localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: title, body: body, tag: $("n-tag").value }));
+            $("dot-news").hidden = !(title || body);
         } catch (e) { /* private browsing or blocked storage: the form still works */ }
     }
     function clearDraft() {
@@ -590,7 +678,7 @@
                 newsStatus(res.status === 401 ? "You were logged out. Refresh the page and log in again." : (res.data.error || "Could not save."), true);
                 return;
             }
-            if (path === "/news") clearDraft();   // published: the draft is no longer needed
+            if (path === "/news") { clearDraft(); $("dot-news").hidden = true; }   // published: the draft is no longer needed
             if (path === "/news" || /^\/news\/[0-9a-f]{8}$/.test(path)) resetForm();
             newsStatus(doneMessage);
             loadNews();
@@ -636,7 +724,101 @@
     $("n-when").addEventListener("input", refreshForm);
     ["n-title", "n-body", "n-tag"].forEach(function (id) { $(id).addEventListener("input", saveDraft); });
     resetForm();   // brings back a saved draft, if there is one
-    if (readDraft()) newsStatus("Draft restored.");
+    if (readDraft()) { newsStatus("Draft restored."); $("dot-news").hidden = false; }
+
+
+    // ----- tabs -----
+    var VIEWS = ["overview", "servers", "news", "control", "activity"];
+    function showView(name, remember) {
+        if (VIEWS.indexOf(name) < 0) name = "overview";
+        VIEWS.forEach(function (v) { $("view-" + v).hidden = v !== name; });
+        Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (t) {
+            t.setAttribute("aria-selected", t.dataset.view === name ? "true" : "false");
+        });
+        if (remember !== false) {
+            try { localStorage.setItem("ft_hk_tab", name); } catch (e) { /* storage blocked: tabs still work */ }
+            if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+        }
+    }
+    Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (t) {
+        t.addEventListener("click", function () { showView(t.dataset.view); });
+    });
+    window.addEventListener("hashchange", function () { showView(location.hash.replace("#", ""), false); });
+    (function () {
+        var start = location.hash.replace("#", "");
+        if (VIEWS.indexOf(start) < 0) { try { start = localStorage.getItem("ft_hk_tab") || "overview"; } catch (e) { start = "overview"; } }
+        showView(start, false);
+    })();
+
+    function filterServers() {
+        var q = $("srv-search").value.trim().toLowerCase();
+        Array.prototype.forEach.call($("guild-rows").children, function (tr) { tr.hidden = q !== "" && (tr.dataset.search || "").indexOf(q) < 0; });
+    }
+    $("srv-search").addEventListener("input", filterServers);
+
+    // ----- owner actions -----
+    function adminPost(path, body) {
+        return fetch(API + path, {
+            method: "POST", credentials: "include",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+        }).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (data) { return { ok: r.ok, status: r.status, data: data }; });
+        }).catch(function () { return { ok: false, status: 0, data: {} }; });
+    }
+    function failText(res) {
+        return res.status === 401 ? "You were logged out. Refresh and log in again." : (res.data.error || "Could not reach the Worker. Try again.");
+    }
+    // a button that needs a second click within 4 seconds
+    function confirmClick(button, idleText, sureText, action) {
+        button.addEventListener("click", function () {
+            if (button.dataset.sure !== "1") {
+                button.dataset.sure = "1";
+                button.textContent = sureText;
+                setTimeout(function () { if (button.dataset.sure === "1") { button.dataset.sure = ""; button.textContent = button.dataset.idle || idleText; } }, 4000);
+                return;
+            }
+            button.dataset.sure = "";
+            button.textContent = button.dataset.idle || idleText;
+            action();
+        });
+    }
+
+    var maintOn = false;
+    function setMaintenance(m) {
+        maintOn = Boolean(m && m.on);
+        $("maint-banner").hidden = !maintOn;
+        $("dot-control").hidden = !maintOn;
+        $("m-state").textContent = m ? (maintOn ? "Maintenance mode is ON" + (m.since ? " (since " + new Date(m.since).toLocaleString() + ")" : "") + "." : "Maintenance mode is off.") : "Not available until the Worker is updated.";
+        $("m-state").className = "small " + (maintOn ? "warn" : "");
+        var btn = $("m-toggle");
+        btn.dataset.idle = maintOn ? "Turn off" : "Turn on";
+        if (btn.dataset.sure !== "1") btn.textContent = btn.dataset.idle;
+        if (maintOn && m.message && document.activeElement !== $("m-message") && !$("m-message").value) $("m-message").value = m.message;
+    }
+    confirmClick($("m-toggle"), "Turn on", "Really? Click again", function () {
+        var turnOn = !maintOn;
+        var payload = { on: turnOn };
+        var msg = $("m-message").value.trim();
+        if (turnOn && msg) payload.message = msg;
+        $("m-toggle").disabled = true;
+        $("m-status").textContent = "Saving…"; $("m-status").className = "small";
+        adminPost("/admin/maintenance", payload).then(function (res) {
+            $("m-toggle").disabled = false;
+            if (!res.ok) { $("m-status").textContent = failText(res); $("m-status").className = "small bad"; return; }
+            setMaintenance(res.data.maintenance);
+            $("m-status").textContent = turnOn ? "On. The pop-up is live; the bot switches within 30 seconds." : "Off. The pop-up is gone; the bot switches back within 30 seconds.";
+            $("m-status").className = "small ok";
+        });
+    });
+    confirmClick($("rejoin-all"), "Rejoin all servers", "Really rejoin all? Click again", function () {
+        $("rejoin-all").disabled = true;
+        $("r-status").textContent = "Sending…"; $("r-status").className = "small";
+        adminPost("/admin/rejoin", { all: true }).then(function (res) {
+            $("rejoin-all").disabled = false;
+            $("r-status").textContent = res.ok ? "Queued. The bot starts within 30 seconds and reports in the log channel when done." : failText(res);
+            $("r-status").className = "small " + (res.ok ? "ok" : "bad");
+        });
+    });
 
     $("refresh").addEventListener("click", load);
     $("retry").addEventListener("click", load);

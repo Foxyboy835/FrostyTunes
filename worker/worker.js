@@ -1,4 +1,4 @@
-// Frosty Tunes Worker v4 (Cloudflare Worker)
+// Frosty Tunes Worker v4.1 (Cloudflare Worker)
 //
 // Public (as before):
 //   GET  /stats                 latest counts-only snapshot for the website
@@ -18,6 +18,9 @@
 //   GET  /me                          who they are + the servers they manage that the bot is in
 //   POST /guild/:id/station {station}  queue a station change for one of those servers
 //
+// Maintenance (the site and dashboard show a pop-up while it is on):
+//   GET  /maintenance                 public {on, message, since}
+//
 // News (the public page frostytunes.com/news):
 //   GET  /news                        public list of updates that are live, newest first
 //
@@ -27,6 +30,8 @@
 //   POST /news                        publish or schedule {title, body, tag, publish_at?, announce?}
 //   POST /news/:id                    edit one {..., update_discord?}
 //   POST /news/:id/delete             remove one
+//   POST /admin/maintenance           {on, message?} turn the maintenance pop-up (and the bot's maintenance mode) on or off
+//   POST /admin/rejoin                {guild_id} or {all: true}: the bot leaves and rejoins voice
 // Announcing: the Worker queues "announce_news" / "edit_news" for the bot (same queue the bot already polls), and
 // the bot posts them in the support server. A scheduled post is announced when its time comes: the bot's
 // regular poll is what notices (no cron needed).
@@ -49,6 +54,8 @@ const NEWS_TAGS = ["new", "fixed", "heads-up"];
 const NEWS_TITLE_MAX = 100;
 const NEWS_BODY_MAX = 6000;
 const MAX_SCHEDULE_DAYS = 366;
+const MAINT_MESSAGE_MAX = 300;
+const DEFAULT_MAINT_MESSAGE = "Frosty Tunes is under maintenance right now. Music may pause for a bit and the dashboard may not save changes. We'll be back soon!";
 const SCHEDULE_NOW_SLACK_MS = 30000;   // a time within 30 seconds of now just means now
 
 // ---------- small helpers ----------
@@ -500,7 +507,68 @@ async function handleAdminStatus(request, env) {
   if (!isOwner(session, env)) return json({ error: "not allowed" }, 403, request);
   const status = await env.STATS.get("admin:status", "json");
   const queue = (await env.STATS.get("cmds", "json")) || {};
-  return json({ status, pending: visibleCommands(queue), session_seconds_left: secondsLeft(session) }, 200, request);
+  const maintenance = await readMaintenance(env);
+  return json({ status, pending: visibleCommands(queue), session_seconds_left: secondsLeft(session), maintenance }, 200, request);
+}
+
+// ---------- maintenance + rejoin (owner) ----------
+
+async function readMaintenance(env) {
+  const m = await env.STATS.get("maint", "json");
+  return { on: Boolean(m && m.on), message: (m && m.message) || DEFAULT_MAINT_MESSAGE, since: (m && m.since) || null };
+}
+
+async function handleMaintenanceGet(request, env) {
+  const m = await readMaintenance(env);
+  return json({ on: m.on, message: m.on ? m.message : "", since: m.on ? m.since : null }, 200, request, { "Cache-Control": "public, max-age=30" });
+}
+
+async function handleMaintenanceSet(request, env) {
+  const gate = await requireOwner(request, env, { write: true });
+  if (gate.response) return gate.response;
+  const parsed = await readBody(request);
+  if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+  const body = parsed.body || {};
+  if (typeof body.on !== "boolean") return json({ error: "on must be true or false" }, 400, request);
+  let message = DEFAULT_MAINT_MESSAGE;
+  if (body.message !== undefined && body.message !== null && body.message !== "") {
+    if (typeof body.message !== "string") return json({ error: "bad message" }, 400, request);
+    message = body.message.trim().slice(0, MAINT_MESSAGE_MAX) || DEFAULT_MAINT_MESSAGE;
+  }
+  const now = Date.now();
+  const previous = await readMaintenance(env);
+  const state = { on: body.on, message, since: body.on ? (previous.on ? previous.since : new Date(now).toISOString()) : null };
+  await env.STATS.put("maint", JSON.stringify(state));
+
+  // the bot flips its own maintenance mode (status text, and it tells the site in its stats)
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  queue.maintenance = { id: randomToken(8), type: "set_maintenance", on: body.on, by: gate.session.data.id, at: new Date(now).toISOString() };
+  await env.STATS.put("cmds", JSON.stringify(queue));
+  return json({ ok: true, maintenance: state }, 200, request);
+}
+
+async function handleRejoin(request, env) {
+  const gate = await requireOwner(request, env, { write: true });
+  if (gate.response) return gate.response;
+  const parsed = await readBody(request);
+  if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+  const body = parsed.body || {};
+  const now = Date.now();
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  const base = { id: randomToken(8), type: "rejoin", by: gate.session.data.id, at: new Date(now).toISOString() };
+  if (body.all === true) {
+    queue["rejoin:all"] = { ...base, all: true, guild_id: null };
+    for (const key of Object.keys(queue)) if (key.startsWith("rejoin:") && key !== "rejoin:all") delete queue[key];   // "all" covers them
+  } else {
+    const guildId = String(body.guild_id || "");
+    if (!isSnowflake(guildId)) return json({ error: "bad server" }, 400, request);
+    const status = await env.STATS.get("admin:status", "json");
+    if (!status || !status.guilds.some((g) => g.id === guildId)) return json({ error: "the bot is not in that server" }, 404, request);
+    if (queue["rejoin:all"]) return json({ ok: true, queued: queue["rejoin:all"].id, note: "a rejoin of every server is already waiting" }, 200, request);
+    queue[`rejoin:${guildId}`] = { ...base, all: false, guild_id: guildId };
+  }
+  await env.STATS.put("cmds", JSON.stringify(queue));
+  return json({ ok: true, queued: base.id }, 200, request);
 }
 
 // ---------- news ----------
@@ -755,6 +823,9 @@ export default {
       if (newsMatch && request.method === "POST") {
         return await handleNewsWrite(request, env, newsMatch[1], newsMatch[2] ? "delete" : "edit");
       }
+      if (path === "/maintenance" && request.method === "GET") return await handleMaintenanceGet(request, env);
+      if (path === "/admin/maintenance" && request.method === "POST") return await handleMaintenanceSet(request, env);
+      if (path === "/admin/rejoin" && request.method === "POST") return await handleRejoin(request, env);
       if (path === "/admin/status" && request.method === "GET") {
         if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
         return await handleAdminStatus(request, env);

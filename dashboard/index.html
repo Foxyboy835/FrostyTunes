@@ -44,7 +44,7 @@
         .logo { display: flex; align-items: center; gap: 0.6rem; font-weight: 800; font-size: 1.25rem; }
         .logo img { width: 34px; height: 34px; border-radius: 8px; }
         .who { display: flex; align-items: center; gap: 0.9rem; font-size: 0.95rem; color: var(--text-muted); }
-        main { max-width: 860px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+        main { max-width: 1040px; margin: 0 auto; padding: 2rem 1rem 4rem; }
         h1 { font-size: 1.8rem; margin-bottom: 0.25rem; }
         .sub { color: var(--text-muted); margin-bottom: 1.5rem; }
         .card {
@@ -82,14 +82,40 @@
         .dot.on { background: var(--accent-green); }
         .dot.off { background: var(--accent-red); }
         .small { font-size: 0.85rem; color: var(--text-muted); }
+        .layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+        .side { position: sticky; top: 1rem; display: flex; flex-direction: column; gap: 0.3rem; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 0.6rem; }
+        .tab { display: flex; align-items: center; gap: 0.6rem; width: 100%; text-align: left; font: inherit; font-weight: 600; color: var(--text-muted); background: transparent; border: 0; border-radius: 10px; padding: 0.6rem 0.8rem; cursor: pointer; }
+        .tab:hover { background: rgba(255,255,255,0.07); color: var(--text-light); }
+        .tab[aria-selected=true] { background: var(--primary-blue); color: #fff; }
+        .tab .ico { width: 1.2rem; text-align: center; }
+        .view h2.page { font-size: 1.3rem; margin-bottom: 0.9rem; }
+        .session { font-variant-numeric: tabular-nums; font-size: 0.85rem; color: var(--text-muted); padding: 0.25rem 0.7rem; border: 1px solid var(--card-border); border-radius: 99px; white-space: nowrap; }
+        .session.soon { color: #0b111e; background: var(--accent-amber); border-color: var(--accent-amber); font-weight: 600; }
+        .session.over { color: #fff; background: var(--accent-red); border-color: var(--accent-red); font-weight: 600; }
+        .session a { text-decoration: underline; }
+        .searchbox { width: 100%; font: inherit; color: var(--text-light); background: rgba(255,255,255,0.06); border: 1px solid var(--card-border); border-radius: 10px; padding: 0.55rem 0.8rem; margin-bottom: 1rem; }
+        .stations { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.75rem; }
+        .stations .card { margin: 0; }
+        .stations .nm { font-weight: 700; }
+        .steps { padding-left: 1.3rem; margin: 0.5rem 0 0; }
+        .steps li { margin: 0.35rem 0; }
+        .countdown { font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .summary { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1rem; }
+        .pill { border: 1px solid var(--card-border); background: var(--card-bg); border-radius: 99px; padding: 0.25rem 0.8rem; font-size: 0.85rem; color: var(--text-muted); }
+        @media (max-width: 760px) {
+            .layout { grid-template-columns: minmax(0, 1fr); }
+            .side { position: static; flex-direction: row; overflow-x: auto; }
+            .tab { width: auto; white-space: nowrap; }
+        }
         [hidden] { display: none !important; }
-        @media (max-width: 600px) { header { padding: 0.8rem 4%; } .who span.name { display: none; } }
+        @media (max-width: 600px) { header { padding: 0.8rem 4%; flex-wrap: wrap; gap: 0.5rem; } .who { flex-wrap: wrap; gap: 0.5rem; } .who span.name { display: none; } }
     </style>
 </head>
 <body>
     <header>
         <a class="logo" href="/"><img src="../logo.png" alt="Frosty Tunes logo"> Frosty Tunes</a>
         <div class="who" id="who" hidden>
+            <span class="session" id="session" title="For security you are logged out automatically 1 hour after logging in." hidden></span>
             <span class="name" id="who-name"></span>
             <a class="btn ghost" id="admin-link" href="/housekeeping/" hidden>Admin</a>
             <button class="btn ghost" id="logout" type="button">Log out</button>
@@ -109,13 +135,65 @@
             <p class="bad" id="login-error" style="margin-top:0.75rem" hidden>Login did not work. Please try again.</p>
         </div>
 
-        <div id="empty" class="card" hidden>
-            <p><strong>No servers to show.</strong></p>
-            <p class="small" style="margin-top:0.4rem">You need the <em>Manage Server</em> permission, and Frosty Tunes has to be in the server. If you just added the bot, give it a few minutes, then refresh.</p>
-        </div>
+        <div id="app" class="layout" hidden>
+            <nav class="side" role="tablist" aria-label="Dashboard sections">
+                <button class="tab" role="tab" data-view="servers"><span class="ico">&#9873;</span> My servers</button>
+                <button class="tab" role="tab" data-view="stations"><span class="ico">&#9835;</span> Stations</button>
+                <button class="tab" role="tab" data-view="help"><span class="ico">?</span> Help</button>
+                <button class="tab" role="tab" data-view="account"><span class="ico">&#9786;</span> Account</button>
+            </nav>
+            <div class="views">
+                <section class="view" id="view-servers" role="tabpanel" hidden>
+                    <h2 class="page">My servers</h2>
+                    <div class="summary" id="summary"></div>
+                    <input type="text" class="searchbox" id="search" placeholder="Search your servers…" aria-label="Search your servers" hidden>
+                    <div id="empty" class="card" hidden>
+                        <p><strong>No servers to show.</strong></p>
+                        <p class="small" style="margin-top:0.4rem">You need the <em>Manage Server</em> permission, and Frosty Tunes has to be in the server. If you just added the bot, give it a few minutes, then refresh.</p>
+                    </div>
+                    <div id="guilds"></div>
+                    <p class="small" id="age" hidden></p>
+                </section>
 
-        <div id="guilds"></div>
-        <p class="small" id="age" hidden></p>
+                <section class="view" id="view-stations" role="tabpanel" hidden>
+                    <h2 class="page">Stations</h2>
+                    <p class="sub" style="margin-top:-0.4rem">Everything Frosty Tunes can play. Pick one for a server in the My servers tab.</p>
+                    <div class="stations" id="stations"></div>
+                </section>
+
+                <section class="view" id="view-help" role="tabpanel" hidden>
+                    <h2 class="page">Help</h2>
+                    <div class="card">
+                        <strong>Getting music going</strong>
+                        <ol class="steps">
+                            <li>Join a voice channel in your server.</li>
+                            <li>Type <code>/play</code> in any text channel. Frosty Tunes joins you and starts the station.</li>
+                            <li>Change the station here any time. It switches within about 30 seconds.</li>
+                        </ol>
+                    </div>
+                    <div class="card">
+                        <strong>My server is not listed</strong>
+                        <p class="small" style="margin-top:0.4rem">You need the <em>Manage Server</em> permission and Frosty Tunes must be in the server. Log out and back in if you were just given the permission.</p>
+                    </div>
+                    <div class="card">
+                        <strong>Still stuck?</strong>
+                        <p class="small" style="margin-top:0.4rem">Join the <a href="https://discord.gg/Gpg2RRKm7b" style="text-decoration:underline">Frosty Tunes Support Server</a>, or read the <a href="/privacy.html" style="text-decoration:underline">privacy policy</a>.</p>
+                    </div>
+                </section>
+
+                <section class="view" id="view-account" role="tabpanel" hidden>
+                    <h2 class="page">Account</h2>
+                    <div class="card">
+                        <div class="small">Logged in as</div>
+                        <div style="font-weight:700; font-size:1.2rem" id="acct-name"></div>
+                        <p class="small" style="margin-top:0.8rem">Automatic log-out in</p>
+                        <div class="countdown" id="acct-count">-</div>
+                        <p class="small" style="margin-top:0.4rem">For security reasons you are logged out automatically 1 hour after logging in. Applying a station change starts a fresh hour.</p>
+                        <p style="margin-top:1rem"><button class="btn" id="logout2" type="button">Log out</button></p>
+                    </div>
+                </section>
+            </div>
+        </div>
     </main>
 
 <script>
@@ -124,6 +202,67 @@
     var API = "https://api.frostytunes.com";
     var $ = function (id) { return document.getElementById(id); };
     var me = null;
+    var expiresAt = null;
+    var ended = false;
+
+    // ----- tabs -----
+    var VIEWS = ["servers", "stations", "help", "account"];
+    function showView(name, remember) {
+        if (VIEWS.indexOf(name) < 0) name = "servers";
+        VIEWS.forEach(function (v) { $("view-" + v).hidden = v !== name; });
+        Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (t) {
+            t.setAttribute("aria-selected", t.dataset.view === name ? "true" : "false");
+        });
+        if (remember !== false) {
+            try { localStorage.setItem("ft_dash_tab", name); } catch (e) { /* storage blocked: tabs still work */ }
+            if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+        }
+    }
+    Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (t) {
+        t.addEventListener("click", function () { showView(t.dataset.view); });
+    });
+    window.addEventListener("hashchange", function () { showView(location.hash.replace("#", ""), false); });
+    (function () {
+        var start = location.hash.replace("#", "");
+        if (VIEWS.indexOf(start) < 0) { try { start = localStorage.getItem("ft_dash_tab") || "servers"; } catch (e) { start = "servers"; } }
+        showView(start, false);
+    })();
+
+    // ----- login countdown -----
+    function formatLeft(seconds) {
+        var m = Math.floor(seconds / 60), s = seconds % 60;
+        return m + ":" + (s < 10 ? "0" : "") + s;
+    }
+    function tickSession() {
+        var pill = $("session"), big = $("acct-count");
+        if (expiresAt === null) { pill.hidden = true; big.textContent = "-"; return; }
+        pill.hidden = false;
+        var left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
+        if (left > 0) {
+            pill.className = "session" + (left <= 300 ? " soon" : "");
+            pill.textContent = (left <= 300 ? "Logging out in " : "Auto log-out in ") + formatLeft(left);
+            big.textContent = formatLeft(left);
+            return;
+        }
+        big.textContent = "0:00";
+        if (!ended) {
+            ended = true;
+            pill.className = "session over";
+            pill.textContent = "";
+            pill.appendChild(document.createTextNode("Logged out. "));
+            var link = document.createElement("a");
+            link.href = API + "/auth/login?next=dashboard";
+            link.textContent = "Log in again";
+            pill.appendChild(link);
+        }
+    }
+    function setExpiry(secondsLeft) {
+        if (typeof secondsLeft !== "number") { expiresAt = null; ended = false; tickSession(); return; }
+        expiresAt = Date.now() + secondsLeft * 1000;
+        ended = secondsLeft <= 0;
+        tickSession();
+    }
+    setInterval(tickSession, 1000);
 
     function show(id, on) { $(id).hidden = !on; }
 
@@ -203,6 +342,7 @@
                 if (res.ok) {
                     message.className = "msg ok";
                     message.textContent = "Sent. Frosty Tunes will switch within about 30 seconds.";
+                    setExpiry(3600);   // saving starts a fresh hour on the server
                     setTimeout(load, 40000);
                 } else {
                     message.className = "msg bad";
@@ -227,13 +367,33 @@
         show("loading", false);
         show("login", false);
         show("who", true);
+        show("app", true);
+        setExpiry(me.session_seconds_left);
         $("who-name").textContent = me.username;
+        $("acct-name").textContent = me.username;
         show("admin-link", me.is_owner === true);
 
         var list = $("guilds");
         list.textContent = "";
         show("empty", me.guilds.length === 0);
-        me.guilds.forEach(function (g) { list.appendChild(renderGuild(g)); });
+        me.guilds.forEach(function (g) { var c = renderGuild(g); c.dataset.search = (g.name || "").toLowerCase(); list.appendChild(c); });
+        $("search").hidden = me.guilds.length < 6;
+        filterGuilds();
+
+        var summary = $("summary");
+        summary.textContent = "";
+        var playingNow = me.guilds.filter(function (g) { return g.playing; }).length;
+        summary.appendChild(el("span", "pill", me.guilds.length + (me.guilds.length === 1 ? " server" : " servers")));
+        summary.appendChild(el("span", "pill", playingNow + " playing now"));
+
+        var st = $("stations");
+        st.textContent = "";
+        me.stations.forEach(function (s) {
+            var c = el("div", "card");
+            c.appendChild(el("div", "nm", s.name));
+            if (s.genre) c.appendChild(el("div", "small", s.genre));
+            st.appendChild(c);
+        });
 
         var age = $("age");
         if (typeof me.status_age_seconds === "number" && me.status_age_seconds > 900) {
@@ -260,22 +420,33 @@
         });
     }
 
+    function filterGuilds() {
+        var q = $("search").value.trim().toLowerCase();
+        Array.prototype.forEach.call($("guilds").children, function (c) { c.hidden = q !== "" && (c.dataset.search || "").indexOf(q) < 0; });
+    }
+    $("search").addEventListener("input", filterGuilds);
+
     function showLogin() {
         show("loading", false);
         show("who", false);
+        show("app", false);
+        setExpiry(null);
         $("guilds").textContent = "";
         show("empty", false);
         show("login", true);
         if (/[?&]error=/.test(location.search)) $("login-error").hidden = false;
     }
 
-    $("logout").addEventListener("click", function () {
+    function logout() {
         api("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
             .then(function () { location.href = location.pathname; });
-    });
+    }
+    $("logout").addEventListener("click", logout);
+    $("logout2").addEventListener("click", logout);
 
     load();
 })();
 </script>
+<script src="/maintenance.js" defer></script>
 </body>
 </html>
