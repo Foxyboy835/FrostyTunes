@@ -256,6 +256,15 @@
             </div>
 
             <div class="card">
+                <h2>Reload streams</h2>
+                <p class="small">Loads a fresh copy of every station without anyone leaving the voice channel. Try this first when a server is silent or garbled. The bot also does this by itself every night at 3:00 AM Toronto time and says so in the log channel.</p>
+                <div class="row">
+                    <button class="btn" id="reload-all" type="button">Reload all streams</button>
+                    <span class="small" id="rl-status" role="status"></span>
+                </div>
+            </div>
+
+            <div class="card">
                 <h2>Rejoin voice</h2>
                 <p class="small">Makes the bot leave and rejoin the voice channel. Use it when a server is silent or stuck. Each server is quiet for a few seconds. For one server, use the Rejoin button in the Servers tab.</p>
                 <div class="row">
@@ -400,6 +409,19 @@
             tr.appendChild(el("td", g.fallback ? "warn" : (g.playing ? "ok" : (g.channel ? "bad" : "")), state));
             tr.appendChild(el("td", "mono", g.id));
             var act = el("td");
+            var rl = el("button", "btn ghost sm", "Reload");
+            rl.type = "button";
+            rl.title = "Reload the stream in " + g.name + " (the bot stays in voice)";
+            rl.disabled = !g.channel;
+            rl.addEventListener("click", function () {
+                rl.disabled = true;
+                adminPost("/admin/reload", { guild_id: g.id }).then(function (res) {
+                    rl.textContent = res.ok ? "Queued" : "Failed";
+                    setTimeout(function () { rl.textContent = "Reload"; rl.disabled = !g.channel; }, 4000);
+                });
+            });
+            act.appendChild(rl);
+            act.appendChild(document.createTextNode(" "));
             var rj = el("button", "btn ghost sm", "Rejoin");
             rj.type = "button";
             rj.title = "Leave and rejoin voice in " + g.name;
@@ -429,6 +451,7 @@
                 if (c.type === "announce_news") line = "Announce news: " + (c.title || c.post_id);
                 else if (c.type === "edit_news") line = "Update announcement: " + (c.title || c.post_id);
                 else if (c.type === "set_maintenance") line = "Maintenance mode: " + (c.on ? "turn on" : "turn off");
+                else if (c.type === "reload") line = c.all ? "Reload streams in all servers" : "Reload the stream in " + c.guild_id;
                 else if (c.type === "rejoin") line = c.all ? "Rejoin voice in all servers" : "Rejoin voice in " + c.guild_id;
                 else line = c.guild_id + " → " + (names[c.station] || c.station) + " (by " + c.by + ")";
                 pending.appendChild(el("div", "", line));
@@ -817,6 +840,16 @@
             $("rejoin-all").disabled = false;
             $("r-status").textContent = res.ok ? "Queued. The bot starts within 30 seconds and reports in the log channel when done." : failText(res);
             $("r-status").className = "small " + (res.ok ? "ok" : "bad");
+        });
+    });
+
+    $("reload-all").addEventListener("click", function () {
+        $("reload-all").disabled = true;
+        $("rl-status").textContent = "Sending…"; $("rl-status").className = "small";
+        adminPost("/admin/reload", { all: true }).then(function (res) {
+            $("reload-all").disabled = false;
+            $("rl-status").textContent = res.ok ? "Queued. The bot starts within 30 seconds and reports in the log channel." : failText(res);
+            $("rl-status").className = "small " + (res.ok ? "ok" : "bad");
         });
     });
 

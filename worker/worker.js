@@ -32,6 +32,7 @@
 //   POST /news/:id/delete             remove one
 //   POST /admin/maintenance           {on, message?} turn the maintenance pop-up (and the bot's maintenance mode) on or off
 //   POST /admin/rejoin                {guild_id} or {all: true}: the bot leaves and rejoins voice
+//   POST /admin/reload                {guild_id} or {all: true}: reloads the stream, the bot stays in voice
 // Announcing: the Worker queues "announce_news" / "edit_news" for the bot (same queue the bot already polls), and
 // the bot posts them in the support server. A scheduled post is announced when its time comes: the bot's
 // regular poll is what notices (no cron needed).
@@ -547,7 +548,7 @@ async function handleMaintenanceSet(request, env) {
   return json({ ok: true, maintenance: state }, 200, request);
 }
 
-async function handleRejoin(request, env) {
+async function handleVoiceCommand(request, env, type) {
   const gate = await requireOwner(request, env, { write: true });
   if (gate.response) return gate.response;
   const parsed = await readBody(request);
@@ -555,21 +556,25 @@ async function handleRejoin(request, env) {
   const body = parsed.body || {};
   const now = Date.now();
   const queue = (await env.STATS.get("cmds", "json")) || {};
-  const base = { id: randomToken(8), type: "rejoin", by: gate.session.data.id, at: new Date(now).toISOString() };
+  const base = { id: randomToken(8), type, by: gate.session.data.id, at: new Date(now).toISOString() };
   if (body.all === true) {
-    queue["rejoin:all"] = { ...base, all: true, guild_id: null };
-    for (const key of Object.keys(queue)) if (key.startsWith("rejoin:") && key !== "rejoin:all") delete queue[key];   // "all" covers them
+    queue[`${type}:all`] = { ...base, all: true, guild_id: null };
+    for (const key of Object.keys(queue)) if (key.startsWith(`${type}:`) && key !== `${type}:all`) delete queue[key];   // "all" covers them
   } else {
     const guildId = String(body.guild_id || "");
     if (!isSnowflake(guildId)) return json({ error: "bad server" }, 400, request);
     const status = await env.STATS.get("admin:status", "json");
     if (!status || !status.guilds.some((g) => g.id === guildId)) return json({ error: "the bot is not in that server" }, 404, request);
-    if (queue["rejoin:all"]) return json({ ok: true, queued: queue["rejoin:all"].id, note: "a rejoin of every server is already waiting" }, 200, request);
-    queue[`rejoin:${guildId}`] = { ...base, all: false, guild_id: guildId };
+    if (queue[`${type}:all`]) return json({ ok: true, queued: queue[`${type}:all`].id, note: "a request for every server is already waiting" }, 200, request);
+    queue[`${type}:${guildId}`] = { ...base, all: false, guild_id: guildId };
   }
   await env.STATS.put("cmds", JSON.stringify(queue));
   return json({ ok: true, queued: base.id }, 200, request);
 }
+
+
+const handleRejoin = (request, env) => handleVoiceCommand(request, env, "rejoin");
+const handleReload = (request, env) => handleVoiceCommand(request, env, "reload");
 
 // ---------- news ----------
 
@@ -826,6 +831,7 @@ export default {
       if (path === "/maintenance" && request.method === "GET") return await handleMaintenanceGet(request, env);
       if (path === "/admin/maintenance" && request.method === "POST") return await handleMaintenanceSet(request, env);
       if (path === "/admin/rejoin" && request.method === "POST") return await handleRejoin(request, env);
+      if (path === "/admin/reload" && request.method === "POST") return await handleReload(request, env);
       if (path === "/admin/status" && request.method === "GET") {
         if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
         return await handleAdminStatus(request, env);
