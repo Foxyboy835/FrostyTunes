@@ -1,4 +1,4 @@
-// Frosty Tunes Worker v3.1 (Cloudflare Worker)
+// Frosty Tunes Worker v4.1 (Cloudflare Worker)
 //
 // Public (as before):
 //   GET  /stats                 latest counts-only snapshot for the website
@@ -18,14 +18,24 @@
 //   GET  /me                          who they are + the servers they manage that the bot is in
 //   POST /guild/:id/station {station}  queue a station change for one of those servers
 //
+// Maintenance (the site and dashboard show a pop-up while it is on):
+//   GET  /maintenance                 public {on, message, since}
+//
 // News (the public page frostytunes.com/news):
-//   GET  /news                        public list of updates, newest first
+//   GET  /news                        public list of updates that are live, newest first
 //
 // Owner only (OWNER_ID):
 //   GET  /admin/status                everything the bot reported
-//   POST /news                        publish an update {title, body, tag}
-//   POST /news/:id                    edit one
+//   GET  /news/all                    every post, including scheduled ones
+//   POST /news                        publish or schedule {title, body, tag, publish_at?, announce?}
+//   POST /news/:id                    edit one {..., update_discord?}
 //   POST /news/:id/delete             remove one
+//   POST /admin/maintenance           {on, message?} turn the maintenance pop-up (and the bot's maintenance mode) on or off
+//   POST /admin/rejoin                {guild_id} or {all: true}: the bot leaves and rejoins voice
+//   POST /admin/reload                {guild_id} or {all: true}: reloads the stream, the bot stays in voice
+// Announcing: the Worker queues "announce_news" / "edit_news" for the bot (same queue the bot already polls), and
+// the bot posts them in the support server. A scheduled post is announced when its time comes: the bot's
+// regular poll is what notices (no cron needed).
 //
 // Bindings: KV "STATS"; secrets STATS_KEY, DISCORD_CLIENT_SECRET; variables DISCORD_CLIENT_ID, OWNER_ID.
 
@@ -40,10 +50,14 @@ const MAX_STATIONS = 25;
 const MAX_GUILDS = 500;
 const COOKIE = "ft_session";
 const STATE_COOKIE = "ft_state";
-const MAX_NEWS_POSTS = 100;
+const MAX_NEWS_POSTS = 50;
 const NEWS_TAGS = ["new", "fixed", "heads-up"];
 const NEWS_TITLE_MAX = 100;
-const NEWS_BODY_MAX = 2000;
+const NEWS_BODY_MAX = 6000;
+const MAX_SCHEDULE_DAYS = 366;
+const MAINT_MESSAGE_MAX = 300;
+const DEFAULT_MAINT_MESSAGE = "Frosty Tunes is under maintenance right now. Music may pause for a bit and the dashboard may not save changes. We'll be back soon!";
+const SCHEDULE_NOW_SLACK_MS = 30000;   // a time within 30 seconds of now just means now
 
 // ---------- small helpers ----------
 
@@ -233,7 +247,9 @@ async function handleBot(request, env, path) {
 
   if (path === "/bot/commands" && request.method === "GET") {
     const queue = (await env.STATS.get("cmds", "json")) || {};
-    return json({ commands: Object.values(queue) }, 200, request);
+    // Scheduled posts whose time has come are announced now (the bot's poll is the clock).
+    if (await processDueNews(queue, env)) await env.STATS.put("cmds", JSON.stringify(queue));
+    return json({ commands: visibleCommands(queue) }, 200, request);
   }
 
   if (path === "/bot/ack" && request.method === "POST") {
@@ -243,9 +259,9 @@ async function handleBot(request, env, path) {
     if (ids.length === 0) return json({ ok: true, removed: 0 }, 200, request);
     const queue = (await env.STATS.get("cmds", "json")) || {};
     let removed = 0;
-    for (const [guildId, cmd] of Object.entries(queue)) {
-      if (ids.includes(cmd.id)) {
-        delete queue[guildId];
+    for (const [key, cmd] of Object.entries(queue)) {
+      if (cmd && cmd.id && ids.includes(cmd.id)) {
+        delete queue[key];
         removed++;
       }
     }
@@ -492,64 +508,289 @@ async function handleAdminStatus(request, env) {
   if (!isOwner(session, env)) return json({ error: "not allowed" }, 403, request);
   const status = await env.STATS.get("admin:status", "json");
   const queue = (await env.STATS.get("cmds", "json")) || {};
-  return json({ status, pending: Object.values(queue), session_seconds_left: secondsLeft(session) }, 200, request);
+  const maintenance = await readMaintenance(env);
+  return json({ status, pending: visibleCommands(queue), session_seconds_left: secondsLeft(session), maintenance }, 200, request);
 }
+
+// ---------- maintenance + rejoin (owner) ----------
+
+async function readMaintenance(env) {
+  const m = await env.STATS.get("maint", "json");
+  return { on: Boolean(m && m.on), message: (m && m.message) || DEFAULT_MAINT_MESSAGE, since: (m && m.since) || null };
+}
+
+async function handleMaintenanceGet(request, env) {
+  const m = await readMaintenance(env);
+  return json({ on: m.on, message: m.on ? m.message : "", since: m.on ? m.since : null }, 200, request, { "Cache-Control": "public, max-age=30" });
+}
+
+async function handleMaintenanceSet(request, env) {
+  const gate = await requireOwner(request, env, { write: true });
+  if (gate.response) return gate.response;
+  const parsed = await readBody(request);
+  if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+  const body = parsed.body || {};
+  if (typeof body.on !== "boolean") return json({ error: "on must be true or false" }, 400, request);
+  let message = DEFAULT_MAINT_MESSAGE;
+  if (body.message !== undefined && body.message !== null && body.message !== "") {
+    if (typeof body.message !== "string") return json({ error: "bad message" }, 400, request);
+    message = body.message.trim().slice(0, MAINT_MESSAGE_MAX) || DEFAULT_MAINT_MESSAGE;
+  }
+  const now = Date.now();
+  const previous = await readMaintenance(env);
+  const state = { on: body.on, message, since: body.on ? (previous.on ? previous.since : new Date(now).toISOString()) : null };
+  await env.STATS.put("maint", JSON.stringify(state));
+
+  // the bot flips its own maintenance mode (status text, and it tells the site in its stats)
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  queue.maintenance = { id: randomToken(8), type: "set_maintenance", on: body.on, by: gate.session.data.id, at: new Date(now).toISOString() };
+  await env.STATS.put("cmds", JSON.stringify(queue));
+  return json({ ok: true, maintenance: state }, 200, request);
+}
+
+async function handleVoiceCommand(request, env, type) {
+  const gate = await requireOwner(request, env, { write: true });
+  if (gate.response) return gate.response;
+  const parsed = await readBody(request);
+  if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+  const body = parsed.body || {};
+  const now = Date.now();
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  const base = { id: randomToken(8), type, by: gate.session.data.id, at: new Date(now).toISOString() };
+  if (body.all === true) {
+    queue[`${type}:all`] = { ...base, all: true, guild_id: null };
+    for (const key of Object.keys(queue)) if (key.startsWith(`${type}:`) && key !== `${type}:all`) delete queue[key];   // "all" covers them
+  } else {
+    const guildId = String(body.guild_id || "");
+    if (!isSnowflake(guildId)) return json({ error: "bad server" }, 400, request);
+    const status = await env.STATS.get("admin:status", "json");
+    if (!status || !status.guilds.some((g) => g.id === guildId)) return json({ error: "the bot is not in that server" }, 404, request);
+    if (queue[`${type}:all`]) return json({ ok: true, queued: queue[`${type}:all`].id, note: "a request for every server is already waiting" }, 200, request);
+    queue[`${type}:${guildId}`] = { ...base, all: false, guild_id: guildId };
+  }
+  await env.STATS.put("cmds", JSON.stringify(queue));
+  return json({ ok: true, queued: base.id }, 200, request);
+}
+
+
+const handleRejoin = (request, env) => handleVoiceCommand(request, env, "rejoin");
+const handleReload = (request, env) => handleVoiceCommand(request, env, "reload");
 
 // ---------- news ----------
 
-function cleanNews(body) {
-  if (!body || typeof body !== "object") return null;
+const NEWS_URL = `${SITE}/news/`;
+
+// Keys that start with "_" in the command queue are the Worker's own notes, never commands for the bot.
+function visibleCommands(queue) {
+  return Object.entries(queue).filter(([key]) => !key.startsWith("_")).map(([, cmd]) => cmd);
+}
+
+function isLive(post, now) {
+  return Date.parse(post.created) <= now;
+}
+
+function publicPost(post) {
+  const out = { id: post.id, title: post.title, body: post.body, tag: post.tag, created: post.created };
+  if (post.edited) out.edited = post.edited;
+  return out;
+}
+
+function ownerPost(post, now) {
+  return { ...publicPost(post), announce: Boolean(post.announce), announced: Boolean(post.announced), scheduled: !isLive(post, now) };
+}
+
+function byNewest(a, b) {
+  return Date.parse(b.created) - Date.parse(a.created);
+}
+
+// Returns {title, body, tag, announce, update_discord, publish_at} or {error}.
+// publish_at: undefined = not given, null = "now", otherwise an ISO time.
+function cleanNews(body, now) {
+  if (!body || typeof body !== "object") return { error: "invalid body" };
   const title = text(body.title, NEWS_TITLE_MAX).trim();
   const message = text(body.body, NEWS_BODY_MAX).trim();
   const tag = NEWS_TAGS.includes(body.tag) ? body.tag : null;
-  if (!title || !message || !tag) return null;
-  return { title, body: message, tag };
+  if (!title || !message || !tag) return { error: "needs a title, a message and a tag (new, fixed or heads-up)" };
+
+  let publishAt;
+  if (body.publish_at === null || body.publish_at === "") {
+    publishAt = null;
+  } else if (body.publish_at !== undefined) {
+    const when = typeof body.publish_at === "string" ? Date.parse(body.publish_at) : NaN;
+    if (!Number.isFinite(when)) return { error: "that publish time is not valid" };
+    if (when > now + MAX_SCHEDULE_DAYS * 86400000) return { error: "that publish time is too far away" };
+    publishAt = new Date(when).toISOString();
+  }
+
+  return {
+    title,
+    body: message,
+    tag,
+    publish_at: publishAt,
+    announce: typeof body.announce === "boolean" ? body.announce : undefined,
+    update_discord: body.update_discord !== false,
+  };
+}
+
+function newsCommand(type, post, env, now) {
+  return {
+    id: randomToken(8),
+    type,
+    post_id: post.id,
+    title: post.title,
+    body: post.body,
+    tag: post.tag,
+    url: `${NEWS_URL}#${post.id}`,
+    by: String(env.OWNER_ID),
+    at: new Date(now).toISOString(),
+  };
+}
+
+// One waiting command per post: the newest wins. But an edit that arrives before the bot has posted the
+// announcement must stay an announcement (there is no Discord message to edit yet), just with the new text.
+function queueNews(queue, type, post, env, now) {
+  const key = `news:${post.id}`;
+  const waiting = queue[key];
+  const finalType = waiting && waiting.type === "announce_news" ? "announce_news" : type;
+  queue[key] = newsCommand(finalType, post, env, now);
+}
+
+// Remember when the next scheduled announcement is due, so the bot's poll only has to look at the queue.
+function recomputeDue(queue, posts) {
+  let next = null;
+  for (const post of posts) {
+    if (post.announce && !post.announced) {
+      const when = Date.parse(post.created);
+      if (next === null || when < next) next = when;
+    }
+  }
+  if (next === null) delete queue._due;
+  else queue._due = { at: next };
+}
+
+// Called on the bot's regular poll. True if the queue changed.
+async function processDueNews(queue, env) {
+  const due = queue._due;
+  const now = Date.now();
+  if (!due || now < due.at) return false;
+  const posts = (await env.STATS.get("news", "json")) || [];
+  let changed = false;
+  for (const post of posts) {
+    if (post.announce && !post.announced && isLive(post, now)) {
+      queueNews(queue, "announce_news", post, env, now);
+      post.announced = true;
+      changed = true;
+    }
+  }
+  if (changed) await env.STATS.put("news", JSON.stringify(posts));
+  recomputeDue(queue, posts);
+  return true;
 }
 
 async function handleNewsList(request, env) {
-  const posts = (await env.STATS.get("news", "json")) || [];
-  return json({ posts }, 200, request, { "Cache-Control": "public, max-age=60" });
+  const now = Date.now();
+  const posts = ((await env.STATS.get("news", "json")) || []).filter((p) => isLive(p, now)).sort(byNewest);
+  return json({ posts: posts.map(publicPost) }, 200, request, { "Cache-Control": "public, max-age=60" });
 }
 
-async function requireOwnerWrite(request, env) {
+async function requireOwner(request, env, { write }) {
   if (!onApiHost(request)) return { response: json({ error: "use the api address" }, 400, request) };
-  if (!sameSiteWrite(request)) return { response: json({ error: "forbidden" }, 403, request) };
+  if (write && !sameSiteWrite(request)) return { response: json({ error: "forbidden" }, 403, request) };
   const session = await getSession(request, env);
   if (!session) return { response: json({ error: "not logged in" }, 401, request) };
   if (!isOwner(session, env)) return { response: json({ error: "not allowed" }, 403, request) };
   return { session };
 }
 
+async function handleNewsAll(request, env) {
+  const gate = await requireOwner(request, env, { write: false });
+  if (gate.response) return gate.response;
+  const now = Date.now();
+  const posts = ((await env.STATS.get("news", "json")) || []).sort(byNewest);
+  return json({ posts: posts.map((p) => ownerPost(p, now)), now: new Date(now).toISOString() }, 200, request);
+}
+
+async function saveNews(env, posts, queue, before) {
+  await env.STATS.put("news", JSON.stringify(posts));
+  const after = JSON.stringify(queue);
+  if (after !== before) await env.STATS.put("cmds", after);
+}
+
 async function handleNewsWrite(request, env, id, action) {
-  const gate = await requireOwnerWrite(request, env);
+  const gate = await requireOwner(request, env, { write: true });
   if (gate.response) return gate.response;
 
   const posts = (await env.STATS.get("news", "json")) || [];
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  const before = JSON.stringify(queue);
+  const now = Date.now();
 
   if (action === "delete") {
     const next = posts.filter((p) => p.id !== id);
     if (next.length === posts.length) return json({ error: "not found" }, 404, request);
-    await env.STATS.put("news", JSON.stringify(next));
+    delete queue[`news:${id}`];   // a waiting announcement for a deleted post must not go out
+    recomputeDue(queue, next);
+    await saveNews(env, next, queue, before);
     return json({ ok: true }, 200, request);
   }
 
   const read = await readBody(request);
   if (read.error) return json({ error: read.error }, read.status, request);
-  const clean = cleanNews(read.body);
-  if (!clean) return json({ error: "needs a title, a message and a tag (new, fixed or heads-up)" }, 400, request);
+  const clean = cleanNews(read.body, now);
+  if (clean.error) return json({ error: clean.error }, 400, request);
 
-  if (id) {
-    const post = posts.find((p) => p.id === id);
-    if (!post) return json({ error: "not found" }, 404, request);
-    Object.assign(post, clean, { edited: new Date().toISOString() });
-    await env.STATS.put("news", JSON.stringify(posts));
-    return json({ ok: true, post }, 200, request);
+  // ----- a new post -----
+  if (!id) {
+    const when = clean.publish_at ? Date.parse(clean.publish_at) : null;
+    const scheduled = when !== null && when > now + SCHEDULE_NOW_SLACK_MS;
+    const post = {
+      id: randomToken(4),
+      title: clean.title,
+      body: clean.body,
+      tag: clean.tag,
+      created: new Date(scheduled ? when : now).toISOString(),
+      announce: clean.announce !== false,
+      announced: false,
+    };
+    if (!scheduled && post.announce) {
+      queueNews(queue, "announce_news", post, env, now);
+      post.announced = true;
+    }
+    const next = [post, ...posts].sort(byNewest).slice(0, MAX_NEWS_POSTS);
+    recomputeDue(queue, next);
+    await saveNews(env, next, queue, before);
+    return json({ ok: true, post: ownerPost(post, now) }, 200, request);
   }
 
-  const post = { id: randomToken(4), ...clean, created: new Date().toISOString() };
-  const next = [post, ...posts].slice(0, MAX_NEWS_POSTS);
-  await env.STATS.put("news", JSON.stringify(next));
-  return json({ ok: true, post }, 200, request);
+  // ----- an edit -----
+  const post = posts.find((p) => p.id === id);
+  if (!post) return json({ error: "not found" }, 404, request);
+  const wasLive = isLive(post, now);
+
+  post.title = clean.title;
+  post.body = clean.body;
+  post.tag = clean.tag;
+
+  if (!wasLive && clean.publish_at !== undefined) {
+    // only a scheduled post can change its time; null (or a time that is now) means publish it now
+    const when = clean.publish_at === null ? null : Date.parse(clean.publish_at);
+    post.created = new Date(when === null || when <= now + SCHEDULE_NOW_SLACK_MS ? now : when).toISOString();
+  }
+  if (typeof clean.announce === "boolean" && !post.announced) post.announce = clean.announce;
+  const isLiveNow = isLive(post, now);
+
+  if (isLiveNow && post.announce && !post.announced) {
+    // just published, or an old post the owner now wants announced
+    queueNews(queue, "announce_news", post, env, now);
+    post.announced = true;
+  } else if (isLiveNow && wasLive && post.announced && clean.update_discord) {
+    queueNews(queue, "edit_news", post, env, now);
+  }
+  if (wasLive) post.edited = new Date(now).toISOString();
+
+  recomputeDue(queue, posts);
+  await saveNews(env, posts, queue, before);
+  return json({ ok: true, post: ownerPost(post, now) }, 200, request);
 }
 
 // ---------- router ----------
@@ -581,11 +822,16 @@ export default {
         return await handleSetStation(request, env, stationMatch[1]);
       }
       if (path === "/news" && request.method === "GET") return await handleNewsList(request, env);
+      if (path === "/news/all" && request.method === "GET") return await handleNewsAll(request, env);
       if (path === "/news" && request.method === "POST") return await handleNewsWrite(request, env, null, "publish");
       const newsMatch = path.match(/^\/news\/([0-9a-f]{8})(\/delete)?$/);
       if (newsMatch && request.method === "POST") {
         return await handleNewsWrite(request, env, newsMatch[1], newsMatch[2] ? "delete" : "edit");
       }
+      if (path === "/maintenance" && request.method === "GET") return await handleMaintenanceGet(request, env);
+      if (path === "/admin/maintenance" && request.method === "POST") return await handleMaintenanceSet(request, env);
+      if (path === "/admin/rejoin" && request.method === "POST") return await handleRejoin(request, env);
+      if (path === "/admin/reload" && request.method === "POST") return await handleReload(request, env);
       if (path === "/admin/status" && request.method === "GET") {
         if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
         return await handleAdminStatus(request, env);

@@ -408,7 +408,10 @@
         @media (max-width: 768px) {
             .hero h1 { font-size: 2.4rem; }
             header { padding: 1rem 5%; }
-            nav ul { display: none; }
+            header { gap: 0.5rem; }
+            .logo-container { font-size: 1.2rem; }
+            nav ul { gap: 1rem; font-size: 0.9rem; }
+            nav li:nth-child(-n+3) { display: none; }   /* the in-page links; News and Dashboard stay */
         }
     </style>
 </head>
@@ -438,6 +441,8 @@
                 <li><a href="#overview">Overview</a></li>
                 <li><a href="#commands">Commands</a></li>
                 <li><a href="#interactive">Interactive</a></li>
+                <li><a href="/news/">News</a></li>
+                <li><a href="/dashboard/">Dashboard</a></li>
             </ul>
         </nav>
     </header>
@@ -782,5 +787,6 @@
         loadNotice();
         setInterval(loadNotice, 300000);
     </script>
+<script src="/maintenance.js" defer></script>
 </body>
 </html>

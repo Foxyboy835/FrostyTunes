@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
+    <link rel="stylesheet" href="/article.css">
     <link rel="icon" href="/favicon.ico" sizes="48x48">
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
@@ -39,7 +40,7 @@
         .logo { display: flex; align-items: center; gap: 0.6rem; font-weight: 800; font-size: 1.25rem; }
         .logo img { width: 34px; height: 34px; border-radius: 8px; }
         .tools { display: flex; gap: 0.6rem; align-items: center; }
-        main { max-width: 1000px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+        main { max-width: 1180px; margin: 0 auto; padding: 2rem 1rem 4rem; }
         h1 { font-size: 1.8rem; margin-bottom: 0.25rem; }
         h2 { font-size: 1.05rem; margin-bottom: 0.7rem; }
         .sub { color: var(--text-muted); margin-bottom: 1.5rem; }
@@ -90,6 +91,33 @@
         .session.over { color: #fff; background: var(--accent-red); border-color: var(--accent-red); font-weight: 600; }
         .session-note { font-size: 0.85rem; color: var(--text-muted); margin: -1rem 0 1.5rem; }
         .session-note a { text-decoration: underline; }
+        .check { display: flex; gap: 0.5rem; align-items: center; color: var(--text-light); margin: 0.7rem 0 0; font-size: 0.9rem; }
+        .check input { width: auto; }
+        input[type=datetime-local] { font: inherit; color: var(--text-light); background: rgba(255,255,255,0.06); border: 1px solid var(--card-border); border-radius: 10px; padding: 0.45rem 0.7rem; color-scheme: dark; }
+        details.help { margin-top: 0.4rem; font-size: 0.85rem; color: var(--text-muted); }
+        details.help code { background: rgba(255,255,255,0.1); padding: 0.05em 0.35em; border-radius: 5px; }
+        .preview { border: 1px dashed var(--card-border); border-radius: 10px; padding: 0.7rem 0.9rem; margin-top: 0.4rem; min-height: 2.5rem; }
+        .newshead { margin: 1rem 0 0.2rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+        .tagpill.sched { background: var(--accent-amber); color: #0b111e; }
+        .layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+        .side { position: sticky; top: 1rem; display: flex; flex-direction: column; gap: 0.3rem; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 0.6rem; }
+        .tab { display: flex; align-items: center; gap: 0.6rem; width: 100%; text-align: left; font: inherit; font-weight: 600; color: var(--text-muted); background: transparent; border: 0; border-radius: 10px; padding: 0.6rem 0.8rem; cursor: pointer; }
+        .tab:hover { background: rgba(255,255,255,0.07); color: var(--text-light); }
+        .tab[aria-selected=true] { background: var(--primary-blue); color: #fff; }
+        .tab .ico { width: 1.2rem; text-align: center; }
+        .tab .badge { margin-left: auto; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-amber); }
+        .tab .badge.red { background: var(--accent-red); }
+        .view h2.page { font-size: 1.3rem; margin-bottom: 0.9rem; }
+        .banner { border-radius: 12px; padding: 0.7rem 1rem; margin-bottom: 1rem; font-size: 0.92rem; background: rgba(245,158,11,0.15); border: 1px solid var(--accent-amber); }
+        .btn.warnbtn { background: var(--accent-amber); color: #0b111e; }
+        .btn.warnbtn:hover { background: #d98a06; }
+        .btn.sm { padding: 0.25rem 0.7rem; font-size: 0.85rem; }
+        .searchbox { margin-bottom: 0.7rem; }
+        @media (max-width: 760px) {
+            .layout { grid-template-columns: minmax(0, 1fr); }
+            .side { position: static; flex-direction: row; overflow-x: auto; }
+            .tab { width: auto; white-space: nowrap; }
+        }
         [hidden] { display: none !important; }
     </style>
 </head>
@@ -108,6 +136,8 @@
     <main>
         <h1>Housekeeping</h1>
         <p class="sub">The bot at a glance, plus news posting. Only the owner's Discord account can open this.</p>
+
+        <div class="banner" id="maint-banner" hidden><strong>Maintenance mode is ON.</strong> Visitors see a pop-up. Turn it off in the Control panel.</div>
 
         <p class="session-note" id="session-note" hidden>For security, you are logged out automatically 1 hour after logging in. The countdown is in the top bar. Anything you type in the news form is saved in this browser as a draft.</p>
 
@@ -129,7 +159,17 @@
             <p style="margin-top:1rem"><button class="btn ghost" id="retry" type="button">Try again</button></p>
         </div>
 
-        <div id="panel" hidden>
+        <div id="panel" class="layout" hidden>
+            <nav class="side" role="tablist" aria-label="Housekeeping sections">
+                <button class="tab" role="tab" data-view="overview"><span class="ico">&#9776;</span> Overview</button>
+                <button class="tab" role="tab" data-view="servers"><span class="ico">&#9873;</span> Servers</button>
+                <button class="tab" role="tab" data-view="news"><span class="ico">&#9998;</span> News <span class="badge" id="dot-news" hidden title="Unsaved draft"></span></button>
+                <button class="tab" role="tab" data-view="control"><span class="ico">&#9881;</span> Control panel <span class="badge" id="dot-control" hidden title="Maintenance is on"></span></button>
+                <button class="tab" role="tab" data-view="activity"><span class="ico">&#9888;</span> Activity <span class="badge red" id="dot-activity" hidden title="Recent errors"></span></button>
+            </nav>
+            <div class="views">
+            <section class="view" id="view-overview" role="tabpanel" hidden>
+                <h2 class="page">Overview</h2>
             <div class="card">
                 <h2>Bot</h2>
                 <div class="grid">
@@ -142,6 +182,28 @@
             </div>
 
             <div class="card">
+                <h2>Music servers</h2>
+                <div id="nodes"></div>
+            </div>
+
+            </section>
+            <section class="view" id="view-servers" role="tabpanel" hidden>
+                <h2 class="page">Servers</h2>
+            <div class="card">
+                <h2>Servers</h2>
+                <input type="text" class="searchbox" id="srv-search" placeholder="Search servers…" aria-label="Search servers">
+                <div class="tablewrap">
+                    <table>
+                        <thead><tr><th>Name</th><th>Voice channel</th><th>Station</th><th>State</th><th>ID</th><th></th></tr></thead>
+                        <tbody id="guild-rows"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            </section>
+            <section class="view" id="view-news" role="tabpanel" hidden>
+                <h2 class="page">News</h2>
+            <div class="card">
                 <h2>News <span class="small">(shown on <a href="/news/" style="text-decoration:underline">frostytunes.com/news</a>)</span></h2>
                 <form id="news-form" autocomplete="off">
                     <label for="n-title">Title</label>
@@ -153,9 +215,24 @@
                         <option value="heads-up">Heads up</option>
                     </select>
                     <label for="n-body">Message <span id="n-count"></span></label>
-                    <textarea id="n-body" maxlength="2000" required></textarea>
+                    <textarea id="n-body" maxlength="6000" required></textarea>
+                    <details class="help"><summary>Formatting help</summary>
+                        <p><code>**bold**</code> <code>*italic*</code> <code>~~strike~~</code> <code>`code`</code> <code>[text](https://link)</code>, <code># Heading</code>, lines starting with <code>-</code> or <code>1.</code> make lists, <code>&gt; quote</code>, and <code>```</code> fences a code block. Web links turn into links on their own.</p>
+                    </details>
+                    <label>Preview</label>
+                    <div class="preview article" id="n-preview"></div>
+
+                    <label class="check" id="n-sched-row"><input type="checkbox" id="n-sched"> Schedule for later</label>
+                    <div id="n-when-box" hidden>
+                        <label for="n-when">Goes live at (your time, <span id="n-zone"></span>)</label>
+                        <input type="datetime-local" id="n-when">
+                        <p class="small" id="n-when-note" role="status"></p>
+                    </div>
+                    <label class="check" id="n-ann-row"><input type="checkbox" id="n-ann" checked> <span id="n-ann-label">Announce in the support server</span></label>
+                    <label class="check" id="n-upd-row" hidden><input type="checkbox" id="n-upd" checked> Also update the Discord announcement</label>
                     <div class="row">
                         <button class="btn" id="n-save" type="submit">Publish</button>
+                        <button class="btn ghost" id="n-now" type="button" hidden>Publish now</button>
                         <button class="btn ghost" id="n-cancel" type="button" hidden>Cancel edit</button>
                         <span class="small" id="n-status" role="status"></span>
                     </div>
@@ -163,21 +240,41 @@
                 <div id="news-list" style="margin-top:1rem"></div>
             </div>
 
+            </section>
+            <section class="view" id="view-control" role="tabpanel" hidden>
+                <h2 class="page">Control panel</h2>
             <div class="card">
-                <h2>Music servers</h2>
-                <div id="nodes"></div>
-            </div>
-
-            <div class="card">
-                <h2>Servers</h2>
-                <div class="tablewrap">
-                    <table>
-                        <thead><tr><th>Name</th><th>Voice channel</th><th>Station</th><th>State</th><th>ID</th></tr></thead>
-                        <tbody id="guild-rows"></tbody>
-                    </table>
+                <h2>Maintenance mode</h2>
+                <p class="small" id="m-state">Loading…</p>
+                <label for="m-message">Message shown to visitors (optional, max 300)</label>
+                <textarea id="m-message" maxlength="300" style="min-height:80px" placeholder="Leave empty for the standard message."></textarea>
+                <p class="small" style="margin-top:0.5rem">While on, the website and dashboard show a pop-up, and the bot switches to maintenance mode (its status in Discord changes too).</p>
+                <div class="row">
+                    <button class="btn warnbtn" id="m-toggle" type="button">Turn on</button>
+                    <span class="small" id="m-status" role="status"></span>
                 </div>
             </div>
 
+            <div class="card">
+                <h2>Reload streams</h2>
+                <p class="small">Loads a fresh copy of every station without anyone leaving the voice channel. Try this first when a server is silent or garbled. The bot also does this by itself every night at 3:00 AM Toronto time and says so in the log channel.</p>
+                <div class="row">
+                    <button class="btn" id="reload-all" type="button">Reload all streams</button>
+                    <span class="small" id="rl-status" role="status"></span>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>Rejoin voice</h2>
+                <p class="small">Makes the bot leave and rejoin the voice channel. Use it when a server is silent or stuck. Each server is quiet for a few seconds. For one server, use the Rejoin button in the Servers tab.</p>
+                <div class="row">
+                    <button class="btn" id="rejoin-all" type="button">Rejoin all servers</button>
+                    <span class="small" id="r-status" role="status"></span>
+                </div>
+            </div>
+            </section>
+            <section class="view" id="view-activity" role="tabpanel" hidden>
+                <h2 class="page">Activity</h2>
             <div class="card">
                 <h2>Waiting dashboard changes</h2>
                 <div id="pending" class="small">None.</div>
@@ -187,9 +284,12 @@
                 <h2>Recent warnings and errors</h2>
                 <ul class="problems" id="problems"></ul>
             </div>
+            </section>
+            </div>
         </div>
     </main>
 
+<script src="/article.js"></script>
 <script>
 (function () {
     "use strict";
@@ -308,14 +408,53 @@
             var state = g.fallback ? "Fallback audio" : (g.playing ? "Playing" : (g.channel ? "Silent" : "Not in voice"));
             tr.appendChild(el("td", g.fallback ? "warn" : (g.playing ? "ok" : (g.channel ? "bad" : "")), state));
             tr.appendChild(el("td", "mono", g.id));
+            var act = el("td");
+            var rl = el("button", "btn ghost sm", "Reload");
+            rl.type = "button";
+            rl.title = "Reload the stream in " + g.name + " (the bot stays in voice)";
+            rl.disabled = !g.channel;
+            rl.addEventListener("click", function () {
+                rl.disabled = true;
+                adminPost("/admin/reload", { guild_id: g.id }).then(function (res) {
+                    rl.textContent = res.ok ? "Queued" : "Failed";
+                    setTimeout(function () { rl.textContent = "Reload"; rl.disabled = !g.channel; }, 4000);
+                });
+            });
+            act.appendChild(rl);
+            act.appendChild(document.createTextNode(" "));
+            var rj = el("button", "btn ghost sm", "Rejoin");
+            rj.type = "button";
+            rj.title = "Leave and rejoin voice in " + g.name;
+            rj.disabled = !g.channel;
+            rj.addEventListener("click", function () {
+                rj.disabled = true;
+                adminPost("/admin/rejoin", { guild_id: g.id }).then(function (res) {
+                    rj.textContent = res.ok ? "Queued" : "Failed";
+                    setTimeout(function () { rj.textContent = "Rejoin"; rj.disabled = !g.channel; }, 4000);
+                });
+            });
+            act.appendChild(rj);
+            tr.appendChild(act);
+            tr.dataset.search = (g.name + " " + g.id).toLowerCase();
             rows.appendChild(tr);
         });
+
+        filterServers();
+        $("dot-activity").hidden = !s.errors.length;
+        setMaintenance(data.maintenance);
 
         var pending = $("pending");
         pending.textContent = "";
         if (data.pending && data.pending.length) {
             data.pending.forEach(function (c) {
-                pending.appendChild(el("div", "", c.guild_id + " → " + (names[c.station] || c.station) + " (by " + c.by + ")"));
+                var line;
+                if (c.type === "announce_news") line = "Announce news: " + (c.title || c.post_id);
+                else if (c.type === "edit_news") line = "Update announcement: " + (c.title || c.post_id);
+                else if (c.type === "set_maintenance") line = "Maintenance mode: " + (c.on ? "turn on" : "turn off");
+                else if (c.type === "reload") line = c.all ? "Reload streams in all servers" : "Reload the stream in " + c.guild_id;
+                else if (c.type === "rejoin") line = c.all ? "Rejoin voice in all servers" : "Rejoin voice in " + c.guild_id;
+                else line = c.guild_id + " → " + (names[c.station] || c.station) + " (by " + c.by + ")";
+                pending.appendChild(el("div", "", line));
             });
         } else {
             pending.textContent = "None.";
@@ -352,8 +491,11 @@
     // ----- news -----
     var posts = [];
     var editingId = null;
+    var editingPost = null;
     var newsStarted = false;
     var LABELS = { "new": "New", "fixed": "Fixed", "heads-up": "Heads up" };
+    var BODY_MAX = 6000;
+    try { $("n-zone").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { $("n-zone").textContent = "this browser's time zone"; }
 
     function newsStatus(message, bad) {
         var s = $("n-status");
@@ -362,7 +504,69 @@
     }
 
     function updateCount() {
-        $("n-count").textContent = "(" + $("n-body").value.length + " / 2000)";
+        $("n-count").textContent = "(" + $("n-body").value.length + " / " + BODY_MAX + ")";
+    }
+
+    function updatePreview() {
+        var text = $("n-body").value;
+        if (text.trim()) window.FrostyArticle.render($("n-preview"), text);
+        else { $("n-preview").textContent = "Your message will look like this."; }
+    }
+
+    // ---- schedule helpers: the picker is in the browser's own time; the Worker gets an exact UTC time ----
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    function toLocalInput(date) {
+        return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) + "T" + pad(date.getHours()) + ":" + pad(date.getMinutes());
+    }
+    function pickedTime() {
+        var v = $("n-when").value;
+        if (!v) return null;
+        var d = new Date(v);   // a datetime-local value is read as local time
+        return isNaN(d.getTime()) ? null : d;
+    }
+    function niceWhen(date) {
+        return date.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    }
+    function inWords(ms) {
+        var mins = Math.round(ms / 60000);
+        if (mins < 1) return "less than a minute";
+        var d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60, out = [];
+        if (d) out.push(d + (d === 1 ? " day" : " days"));
+        if (h) out.push(h + (h === 1 ? " hour" : " hours"));
+        if (!d && m) out.push(m + (m === 1 ? " minute" : " minutes"));
+        return out.join(" ");
+    }
+
+    function scheduling() { return $("n-sched").checked && !$("n-sched-row").hidden; }
+
+    function refreshForm() {
+        var sched = scheduling();
+        $("n-when-box").hidden = !sched;
+        var liveEdit = editingPost && !editingPost.scheduled;
+        var t = pickedTime();
+        var note = $("n-when-note");
+        note.className = "small";
+        if (sched) {
+            if (!t) note.textContent = "Pick a date and time.";
+            else if (t.getTime() <= Date.now() + 60000) { note.textContent = "That time has passed. Pick a time in the future."; note.className = "small bad"; }
+            else note.textContent = "Goes live " + niceWhen(t) + " your time (in " + inWords(t.getTime() - Date.now()) + ").";
+        } else note.textContent = "";
+
+        // announce / update-Discord checkboxes depend on what is being saved
+        var annRow = $("n-ann-row"), updRow = $("n-upd-row");
+        if (liveEdit && editingPost.announced) {
+            annRow.hidden = true;
+            updRow.hidden = false;
+        } else {
+            updRow.hidden = true;
+            annRow.hidden = false;
+            $("n-ann-label").textContent = liveEdit ? "Announce it in the support server now"
+                : (sched ? "Announce in the support server when it goes live" : "Announce in the support server");
+        }
+        $("n-sched-row").hidden = Boolean(liveEdit);
+        $("n-now").hidden = !(editingPost && editingPost.scheduled);
+        $("n-save").textContent = editingPost ? (liveEdit ? "Save changes" : (sched ? "Save schedule" : "Publish now")) : (sched ? "Schedule" : "Publish");
+        $("n-cancel").hidden = !editingPost;
     }
 
     var DRAFT_KEY = "ft_news_draft";
@@ -378,6 +582,7 @@
             var title = $("n-title").value, body = $("n-body").value;
             if (!title && !body) localStorage.removeItem(DRAFT_KEY);
             else localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: title, body: body, tag: $("n-tag").value }));
+            $("dot-news").hidden = !(title || body);
         } catch (e) { /* private browsing or blocked storage: the form still works */ }
     }
     function clearDraft() {
@@ -386,13 +591,70 @@
 
     function resetForm() {
         editingId = null;
+        editingPost = null;
         var draft = readDraft();
         $("n-title").value = draft && typeof draft.title === "string" ? draft.title.slice(0, 100) : "";
-        $("n-body").value = draft && typeof draft.body === "string" ? draft.body.slice(0, 2000) : "";
+        $("n-body").value = draft && typeof draft.body === "string" ? draft.body.slice(0, BODY_MAX) : "";
         $("n-tag").value = draft && ["new", "fixed", "heads-up"].indexOf(draft.tag) >= 0 ? draft.tag : "new";
-        $("n-save").textContent = "Publish";
-        $("n-cancel").hidden = true;
+        $("n-sched").checked = false;
+        $("n-when").value = "";
+        $("n-ann").checked = true;
+        $("n-upd").checked = true;
         updateCount();
+        updatePreview();
+        refreshForm();
+    }
+
+    function startEdit(p) {
+        editingId = p.id;
+        editingPost = p;
+        $("n-title").value = p.title;
+        $("n-body").value = p.body;
+        $("n-tag").value = p.tag;
+        $("n-sched").checked = Boolean(p.scheduled);
+        $("n-when").value = p.scheduled ? toLocalInput(new Date(p.created)) : "";
+        $("n-ann").checked = p.announce !== false;
+        $("n-upd").checked = true;
+        updateCount();
+        updatePreview();
+        refreshForm();
+        newsStatus("");
+        $("n-title").focus();
+        $("news-form").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    function newsItem(p) {
+        var item = el("div", "newsitem");
+        var head = el("div", "head");
+        head.appendChild(el("span", "tagpill " + p.tag, LABELS[p.tag] || p.tag));
+        if (p.scheduled) head.appendChild(el("span", "tagpill sched", "Scheduled"));
+        head.appendChild(el("strong", "", p.title));
+        var when = new Date(p.created);
+        var stamp = p.scheduled
+            ? "goes live " + niceWhen(when) + " (in " + inWords(when.getTime() - Date.now()) + ")"
+            : when.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) + (p.edited ? " (edited)" : "");
+        head.appendChild(el("span", "small", stamp));
+        item.appendChild(head);
+        if (p.announce) item.appendChild(el("div", "small", p.announced ? "Announced in the support server" : (p.scheduled ? "Will be announced when it goes live" : "Announcement waiting for the bot")));
+        var row = el("div", "row");
+        var edit = el("button", "btn ghost", "Edit");
+        edit.type = "button";
+        edit.addEventListener("click", function () { startEdit(p); });
+        var del = el("button", "btn danger", "Delete");
+        del.type = "button";
+        del.addEventListener("click", function () {
+            if (del.dataset.sure !== "1") {
+                del.dataset.sure = "1";
+                del.textContent = "Really delete?";
+                setTimeout(function () { del.dataset.sure = ""; del.textContent = "Delete"; }, 4000);
+                return;
+            }
+            sendNews("/news/" + p.id + "/delete", {}, "Deleted.");
+        });
+        row.appendChild(edit);
+        row.appendChild(del);
+        item.appendChild(row);
+        return item;
     }
 
     function renderNews() {
@@ -402,56 +664,31 @@
             list.appendChild(el("p", "small", "No updates yet."));
             return;
         }
-        posts.forEach(function (p) {
-            var item = el("div", "newsitem");
-            var head = el("div", "head");
-            head.appendChild(el("span", "tagpill " + p.tag, LABELS[p.tag] || p.tag));
-            head.appendChild(el("strong", "", p.title));
-            head.appendChild(el("span", "small", new Date(p.created).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) + (p.edited ? " (edited)" : "")));
-            item.appendChild(head);
-            var row = el("div", "row");
-            var edit = el("button", "btn ghost", "Edit");
-            edit.type = "button";
-            edit.addEventListener("click", function () {
-                editingId = p.id;
-                $("n-title").value = p.title;
-                $("n-body").value = p.body;
-                $("n-tag").value = p.tag;
-                $("n-save").textContent = "Save changes";
-                $("n-cancel").hidden = false;
-                updateCount();
-                newsStatus("");
-                $("n-title").focus();
-                $("news-form").scrollIntoView({ behavior: "smooth", block: "center" });
-            });
-            var del = el("button", "btn danger", "Delete");
-            del.type = "button";
-            del.addEventListener("click", function () {
-                if (del.dataset.sure !== "1") {
-                    del.dataset.sure = "1";
-                    del.textContent = "Really delete?";
-                    setTimeout(function () { del.dataset.sure = ""; del.textContent = "Delete"; }, 4000);
-                    return;
-                }
-                sendNews("/news/" + p.id + "/delete", {}, "Deleted.");
-            });
-            row.appendChild(edit);
-            row.appendChild(del);
-            item.appendChild(row);
-            list.appendChild(item);
-        });
+        var scheduled = posts.filter(function (p) { return p.scheduled; }).sort(function (a, b) { return Date.parse(a.created) - Date.parse(b.created); });
+        var live = posts.filter(function (p) { return !p.scheduled; });
+        if (scheduled.length) {
+            list.appendChild(el("div", "newshead", "Scheduled"));
+            scheduled.forEach(function (p) { list.appendChild(newsItem(p)); });
+        }
+        if (live.length) {
+            if (scheduled.length) list.appendChild(el("div", "newshead", "Live"));
+            live.forEach(function (p) { list.appendChild(newsItem(p)); });
+        }
     }
 
     function loadNews() {
-        fetch(API + "/news?t=" + Date.now()).then(function (r) { return r.json(); }).then(function (data) {
+        fetch(API + "/news/all?t=" + Date.now(), { credentials: "include" }).then(function (r) {
+            if (!r.ok) throw new Error("bad status");
+            return r.json();
+        }).then(function (data) {
             posts = Array.isArray(data.posts) ? data.posts : [];
             renderNews();
         }).catch(function () { newsStatus("Could not load the news list.", true); });
     }
 
     function sendNews(path, payload, doneMessage) {
-        var save = $("n-save");
-        save.disabled = true;
+        var save = $("n-save"), now = $("n-now");
+        save.disabled = true; now.disabled = true;
         newsStatus("Saving…");
         fetch(API + path, {
             method: "POST", credentials: "include",
@@ -459,33 +696,162 @@
         }).then(function (r) {
             return r.json().then(function (data) { return { ok: r.ok, status: r.status, data: data }; });
         }).then(function (res) {
-            save.disabled = false;
+            save.disabled = false; now.disabled = false;
             if (!res.ok) {
                 newsStatus(res.status === 401 ? "You were logged out. Refresh the page and log in again." : (res.data.error || "Could not save."), true);
                 return;
             }
-            if (path === "/news") clearDraft();   // published: the draft is no longer needed
+            if (path === "/news") { clearDraft(); $("dot-news").hidden = true; }   // published: the draft is no longer needed
             if (path === "/news" || /^\/news\/[0-9a-f]{8}$/.test(path)) resetForm();
             newsStatus(doneMessage);
             loadNews();
         }).catch(function () {
-            save.disabled = false;
+            save.disabled = false; now.disabled = false;
             newsStatus("Could not reach the Worker. Try again.", true);
         });
     }
 
-    $("news-form").addEventListener("submit", function (event) {
-        event.preventDefault();
+    function submitNews(forceNow) {
         var payload = { title: $("n-title").value.trim(), body: $("n-body").value.trim(), tag: $("n-tag").value };
         if (!payload.title || !payload.body) { newsStatus("Add a title and a message.", true); return; }
-        if (editingId) sendNews("/news/" + editingId, payload, "Saved.");
-        else sendNews("/news", payload, "Published! It is live on the news page.");
-    });
+        var sched = !forceNow && scheduling();
+        if (sched) {
+            var t = pickedTime();
+            if (!t) { newsStatus("Pick a date and time, or untick Schedule for later.", true); return; }
+            if (t.getTime() <= Date.now() + 60000) { newsStatus("That time has passed. Pick a time in the future.", true); return; }
+            payload.publish_at = t.toISOString();
+        }
+        if (editingPost) {
+            if (editingPost.scheduled && !sched) payload.publish_at = null;   // publish it now
+            if (editingPost.scheduled || !editingPost.announced) payload.announce = $("n-ann").checked;
+            else payload.update_discord = $("n-upd").checked;
+            sendNews("/news/" + editingId, payload, editingPost.scheduled && !sched ? "Published! It is live on the news page." : "Saved.");
+        } else {
+            payload.announce = $("n-ann").checked;
+            sendNews("/news", payload, sched ? "Scheduled for " + niceWhen(pickedTime()) + "." : "Published! It is live on the news page.");
+        }
+    }
+
+    $("news-form").addEventListener("submit", function (event) { event.preventDefault(); submitNews(false); });
+    $("n-now").addEventListener("click", function () { submitNews(true); });
     $("n-cancel").addEventListener("click", function () { resetForm(); newsStatus(""); });
-    $("n-body").addEventListener("input", updateCount);
+    $("n-body").addEventListener("input", function () { updateCount(); updatePreview(); });
+    $("n-sched").addEventListener("change", function () {
+        if ($("n-sched").checked && !$("n-when").value) {
+            var d = new Date(Date.now() + 3600000);   // start the picker an hour from now, on the next whole 5 minutes
+            d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
+            $("n-when").value = toLocalInput(d);
+        }
+        refreshForm();
+    });
+    $("n-when").addEventListener("input", refreshForm);
     ["n-title", "n-body", "n-tag"].forEach(function (id) { $(id).addEventListener("input", saveDraft); });
     resetForm();   // brings back a saved draft, if there is one
-    if (readDraft()) newsStatus("Draft restored.");
+    if (readDraft()) { newsStatus("Draft restored."); $("dot-news").hidden = false; }
+
+
+    // ----- tabs -----
+    var VIEWS = ["overview", "servers", "news", "control", "activity"];
+    function showView(name, remember) {
+        if (VIEWS.indexOf(name) < 0) name = "overview";
+        VIEWS.forEach(function (v) { $("view-" + v).hidden = v !== name; });
+        Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (t) {
+            t.setAttribute("aria-selected", t.dataset.view === name ? "true" : "false");
+        });
+        if (remember !== false) {
+            try { localStorage.setItem("ft_hk_tab", name); } catch (e) { /* storage blocked: tabs still work */ }
+            if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+        }
+    }
+    Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (t) {
+        t.addEventListener("click", function () { showView(t.dataset.view); });
+    });
+    window.addEventListener("hashchange", function () { showView(location.hash.replace("#", ""), false); });
+    (function () {
+        var start = location.hash.replace("#", "");
+        if (VIEWS.indexOf(start) < 0) { try { start = localStorage.getItem("ft_hk_tab") || "overview"; } catch (e) { start = "overview"; } }
+        showView(start, false);
+    })();
+
+    function filterServers() {
+        var q = $("srv-search").value.trim().toLowerCase();
+        Array.prototype.forEach.call($("guild-rows").children, function (tr) { tr.hidden = q !== "" && (tr.dataset.search || "").indexOf(q) < 0; });
+    }
+    $("srv-search").addEventListener("input", filterServers);
+
+    // ----- owner actions -----
+    function adminPost(path, body) {
+        return fetch(API + path, {
+            method: "POST", credentials: "include",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+        }).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (data) { return { ok: r.ok, status: r.status, data: data }; });
+        }).catch(function () { return { ok: false, status: 0, data: {} }; });
+    }
+    function failText(res) {
+        return res.status === 401 ? "You were logged out. Refresh and log in again." : (res.data.error || "Could not reach the Worker. Try again.");
+    }
+    // a button that needs a second click within 4 seconds
+    function confirmClick(button, idleText, sureText, action) {
+        button.addEventListener("click", function () {
+            if (button.dataset.sure !== "1") {
+                button.dataset.sure = "1";
+                button.textContent = sureText;
+                setTimeout(function () { if (button.dataset.sure === "1") { button.dataset.sure = ""; button.textContent = button.dataset.idle || idleText; } }, 4000);
+                return;
+            }
+            button.dataset.sure = "";
+            button.textContent = button.dataset.idle || idleText;
+            action();
+        });
+    }
+
+    var maintOn = false;
+    function setMaintenance(m) {
+        maintOn = Boolean(m && m.on);
+        $("maint-banner").hidden = !maintOn;
+        $("dot-control").hidden = !maintOn;
+        $("m-state").textContent = m ? (maintOn ? "Maintenance mode is ON" + (m.since ? " (since " + new Date(m.since).toLocaleString() + ")" : "") + "." : "Maintenance mode is off.") : "Not available until the Worker is updated.";
+        $("m-state").className = "small " + (maintOn ? "warn" : "");
+        var btn = $("m-toggle");
+        btn.dataset.idle = maintOn ? "Turn off" : "Turn on";
+        if (btn.dataset.sure !== "1") btn.textContent = btn.dataset.idle;
+        if (maintOn && m.message && document.activeElement !== $("m-message") && !$("m-message").value) $("m-message").value = m.message;
+    }
+    confirmClick($("m-toggle"), "Turn on", "Really? Click again", function () {
+        var turnOn = !maintOn;
+        var payload = { on: turnOn };
+        var msg = $("m-message").value.trim();
+        if (turnOn && msg) payload.message = msg;
+        $("m-toggle").disabled = true;
+        $("m-status").textContent = "Saving…"; $("m-status").className = "small";
+        adminPost("/admin/maintenance", payload).then(function (res) {
+            $("m-toggle").disabled = false;
+            if (!res.ok) { $("m-status").textContent = failText(res); $("m-status").className = "small bad"; return; }
+            setMaintenance(res.data.maintenance);
+            $("m-status").textContent = turnOn ? "On. The pop-up is live; the bot switches within 30 seconds." : "Off. The pop-up is gone; the bot switches back within 30 seconds.";
+            $("m-status").className = "small ok";
+        });
+    });
+    confirmClick($("rejoin-all"), "Rejoin all servers", "Really rejoin all? Click again", function () {
+        $("rejoin-all").disabled = true;
+        $("r-status").textContent = "Sending…"; $("r-status").className = "small";
+        adminPost("/admin/rejoin", { all: true }).then(function (res) {
+            $("rejoin-all").disabled = false;
+            $("r-status").textContent = res.ok ? "Queued. The bot starts within 30 seconds and reports in the log channel when done." : failText(res);
+            $("r-status").className = "small " + (res.ok ? "ok" : "bad");
+        });
+    });
+
+    $("reload-all").addEventListener("click", function () {
+        $("reload-all").disabled = true;
+        $("rl-status").textContent = "Sending…"; $("rl-status").className = "small";
+        adminPost("/admin/reload", { all: true }).then(function (res) {
+            $("reload-all").disabled = false;
+            $("rl-status").textContent = res.ok ? "Queued. The bot starts within 30 seconds and reports in the log channel." : failText(res);
+            $("rl-status").className = "small " + (res.ok ? "ok" : "bad");
+        });
+    });
 
     $("refresh").addEventListener("click", load);
     $("retry").addEventListener("click", load);
