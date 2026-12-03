@@ -14,6 +14,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/article.css">
     <style>
         :root {
             --primary-blue: #0088ff;
@@ -52,8 +53,8 @@
         .tag.heads-up { background: var(--tag-heads-up); }
         .date { color: var(--text-muted); font-size: 0.85rem; }
         .post h2 { font-size: 1.25rem; margin-bottom: 0.4rem; overflow-wrap: anywhere; }
-        .post p { white-space: pre-wrap; overflow-wrap: anywhere; color: #e2e8f0; }
-        .post a { color: #7cc4ff; }
+        .post.pointed { border-color: var(--primary-blue); box-shadow: 0 0 0 2px rgba(0, 136, 255, 0.35); }
+        .updated { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.6rem; }
         .state { text-align: center; color: var(--text-muted); padding: 2.5rem 1rem; }
         footer { text-align: center; color: var(--text-muted); font-size: 0.85rem; padding-bottom: 2rem; }
         footer a { color: var(--text-muted); }
@@ -73,6 +74,7 @@
 
     <footer>Questions? Join the <a href="https://discord.gg/Gpg2RRKm7b">support server</a>.</footer>
 
+<script src="/article.js"></script>
 <script>
 (function () {
     "use strict";
@@ -85,22 +87,6 @@
         if (className) node.className = className;
         if (text !== undefined) node.textContent = text;
         return node;
-    }
-
-    // Plain text only: line breaks are kept, and web addresses become links. Nothing is ever read as HTML.
-    function addText(parent, message) {
-        var parts = message.split(/(https?:\/\/[^\s<>"]+)/g);
-        parts.forEach(function (part, i) {
-            if (i % 2 === 1) {
-                var link = el("a", "", part);
-                link.href = part;
-                link.rel = "noopener noreferrer";
-                link.target = "_blank";
-                parent.appendChild(link);
-            } else if (part) {
-                parent.appendChild(document.createTextNode(part));
-            }
-        });
     }
 
     function formatDate(iso) {
@@ -117,17 +103,30 @@
         }
         posts.forEach(function (p) {
             var card = el("article", "post");
+            card.id = p.id;
             var meta = el("div", "meta");
             var tag = LABELS[p.tag] ? p.tag : "new";
             meta.appendChild(el("span", "tag " + tag, LABELS[tag]));
             meta.appendChild(el("span", "date", formatDate(p.created)));
             card.appendChild(meta);
             card.appendChild(el("h2", "", p.title));
-            var body = el("p");
-            addText(body, p.body);
+            var body = el("div", "article");
+            window.FrostyArticle.render(body, p.body);
             card.appendChild(body);
+            if (p.edited) card.appendChild(el("p", "updated", "Updated " + formatDate(p.edited)));
             box.appendChild(card);
         });
+        pointAtPost();
+    }
+
+    // A link like frostytunes.com/news/#abc12345 (from the Discord announcement) scrolls to that post.
+    function pointAtPost() {
+        var id = (location.hash || "").replace("#", "");
+        if (!/^[0-9a-f]{8}$/.test(id)) return;
+        var card = document.getElementById(id);
+        if (!card) return;
+        card.classList.add("pointed");
+        card.scrollIntoView({ block: "center" });
     }
 
     fetch(API + "/news").then(function (r) {
