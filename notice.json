@@ -4,7 +4,7 @@
     "message": "Our music hosting provider is down because of a weather-related outage at their data centre. Music is unavailable until it's restored, and there's no ETA yet. Your server settings are safe and Frosty Tunes will resume automatically."
   },
   "yellow": {
-    "active": true,
+    "active": false,
     "message": "Scheduled maintenance: Frosty Tunes will restart briefly Friday at 9am EST. Music may pause for about a minute, then resume on its own. Any questions, feel free to join the Frosty Tunes Support Server!"
   }
 }
