@@ -61,6 +61,13 @@
         .dot.on { background: var(--accent-green); }
         .dot.off { background: var(--accent-red); }
         .tablewrap { overflow-x: auto; }
+        .srv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 0.8rem; margin-top: 0.8rem; }
+        .srv { border: 1px solid var(--card-border); border-radius: 12px; padding: 0.9rem 1rem; background: rgba(255,255,255,0.03); display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; }
+        .srv[hidden] { display: none; }
+        .srv-top { display: flex; justify-content: space-between; gap: 0.6rem; align-items: flex-start; }
+        .srv-name { font-weight: 700; overflow-wrap: anywhere; }
+        .srv-state { font-size: 0.8rem; white-space: nowrap; }
+        .srv-acts { display: flex; gap: 0.4rem; margin-top: 0.2rem; }
         table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
         th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--card-border); white-space: nowrap; }
         td.wrap { white-space: normal; overflow-wrap: anywhere; }
@@ -192,12 +199,7 @@
             <div class="card">
                 <h2>Servers</h2>
                 <input type="text" class="searchbox" id="srv-search" placeholder="Search servers…" aria-label="Search servers">
-                <div class="tablewrap">
-                    <table>
-                        <thead><tr><th>Name</th><th>Voice channel</th><th>Station</th><th>State</th><th>ID</th><th></th></tr></thead>
-                        <tbody id="guild-rows"></tbody>
-                    </table>
-                </div>
+                <div class="srv-grid" id="guild-rows"></div>
             </div>
 
             </section>
@@ -401,14 +403,15 @@
         var rows = $("guild-rows");
         rows.textContent = "";
         s.guilds.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (g) {
-            var tr = document.createElement("tr");
-            tr.appendChild(el("td", "wrap", g.name));
-            tr.appendChild(el("td", "", g.channel || "-"));
-            tr.appendChild(el("td", "", names[g.station] || g.station));
+            var tr = el("div", "srv");
+            var top = el("div", "srv-top");
+            top.appendChild(el("span", "srv-name", g.name));
             var state = g.fallback ? "Fallback audio" : (g.playing ? "Playing" : (g.channel ? "Silent" : "Not in voice"));
-            tr.appendChild(el("td", g.fallback ? "warn" : (g.playing ? "ok" : (g.channel ? "bad" : "")), state));
-            tr.appendChild(el("td", "mono", g.id));
-            var act = el("td");
+            top.appendChild(el("span", "srv-state " + (g.fallback ? "warn" : (g.playing ? "ok" : (g.channel ? "bad" : ""))), "\u25CF " + state));
+            tr.appendChild(top);
+            tr.appendChild(el("div", "small", "Voice: " + (g.channel || "-") + "  \u00B7  Station: " + (names[g.station] || g.station)));
+            tr.appendChild(el("div", "mono", g.id));
+            var act = el("div", "srv-acts");
             var rl = el("button", "btn ghost sm", "Reload");
             rl.type = "button";
             rl.title = "Reload the stream in " + g.name + " (the bot stays in voice)";
@@ -421,7 +424,6 @@
                 });
             });
             act.appendChild(rl);
-            act.appendChild(document.createTextNode(" "));
             var rj = el("button", "btn ghost sm", "Rejoin");
             rj.type = "button";
             rj.title = "Leave and rejoin voice in " + g.name;
