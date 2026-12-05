@@ -218,6 +218,7 @@ function sanitizeStatus(body) {
       fallback: Boolean(g.fallback),
       nightly_refresh: g.nightly_refresh !== false,   // on unless the server turned it off
       station_lock: g.station_lock === true,
+      listeners: count(g.listeners, 100000),   // a number only, never names
     }));
 
   const errors = (Array.isArray(body.errors) ? body.errors : [])
