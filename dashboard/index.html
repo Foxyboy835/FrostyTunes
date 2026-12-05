@@ -82,6 +82,16 @@
         .dot.on { background: var(--accent-green); }
         .dot.off { background: var(--accent-red); }
         .small { font-size: 0.85rem; color: var(--text-muted); }
+        .switches { display: flex; flex-direction: column; gap: 0.7rem; margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--card-border); }
+        .switch { display: flex; align-items: flex-start; gap: 0.75rem; cursor: pointer; }
+        .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+        .switch .track { flex: 0 0 auto; width: 2.5rem; height: 1.4rem; border-radius: 99px; background: rgba(255,255,255,0.18); position: relative; transition: background 0.15s; margin-top: 0.1rem; }
+        .switch .track::after { content: ""; position: absolute; top: 0.2rem; left: 0.2rem; width: 1rem; height: 1rem; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+        .switch input:checked + .track { background: var(--primary-blue); }
+        .switch input:checked + .track::after { transform: translateX(1.1rem); }
+        .switch input:focus-visible + .track { outline: 2px solid #fff; outline-offset: 2px; }
+        .switch input:disabled + .track { opacity: 0.55; }
+        .switch .stext { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
         .layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 1.25rem; align-items: start; }
         .side { position: sticky; top: 1rem; display: flex; flex-direction: column; gap: 0.3rem; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 0.6rem; }
         .tab { display: flex; align-items: center; gap: 0.6rem; width: 100%; text-align: left; font: inherit; font-weight: 600; color: var(--text-muted); background: transparent; border: 0; border-radius: 10px; padding: 0.6rem 0.8rem; cursor: pointer; }
@@ -361,6 +371,62 @@
         controls.appendChild(button);
         controls.appendChild(message);
         card.appendChild(controls);
+
+        // Two per-server switches. A change waiting for the bot is shown as already switched.
+        var switches = el("div", "switches");
+        var switchMessage = el("div", "msg");
+        function addSwitch(field, fallback, title, help) {
+            var current = g[field] === undefined ? fallback : g[field];
+            if (g.pending_settings && typeof g.pending_settings[field] === "boolean") current = g.pending_settings[field];
+            var label = el("label", "switch");
+            var input = document.createElement("input");
+            input.type = "checkbox";
+            input.checked = Boolean(current);
+            var text = el("span", "stext");
+            text.appendChild(el("strong", null, title));
+            text.appendChild(el("span", "small", help));
+            label.appendChild(input);
+            label.appendChild(el("span", "track"));
+            label.appendChild(text);
+            input.addEventListener("change", function () {
+                var wanted = input.checked;
+                input.disabled = true;
+                switchMessage.className = "msg";
+                switchMessage.textContent = "Sending…";
+                var body = {};
+                body[field] = wanted;
+                api("/guild/" + encodeURIComponent(g.id) + "/settings", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body)
+                }).then(function (r) {
+                    return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+                }).then(function (res) {
+                    if (res.ok) {
+                        switchMessage.className = "msg ok";
+                        switchMessage.textContent = "Saved. Frosty Tunes applies it within about 30 seconds.";
+                        setExpiry(3600);
+                    } else {
+                        input.checked = !wanted;
+                        switchMessage.className = "msg bad";
+                        switchMessage.textContent = res.data && res.data.error ? "Not changed: " + res.data.error : "Not changed.";
+                    }
+                }).catch(function () {
+                    input.checked = !wanted;
+                    switchMessage.className = "msg bad";
+                    switchMessage.textContent = "Could not reach the server. Try again.";
+                }).then(function () {
+                    setTimeout(function () { input.disabled = false; }, 5000);
+                });
+            });
+            switches.appendChild(label);
+        }
+        addSwitch("station_lock", false, "Lock the station",
+            "Only people with Manage Server can change the station. If the stream ever fails, the temporary fallback still plays, then it goes back to your station.");
+        addSwitch("nightly_refresh", true, "Nightly refresh",
+            "Around 3:00 AM Toronto time, Frosty Tunes briefly leaves and rejoins to keep the audio healthy. Turn this off if you would rather it not.");
+        switches.appendChild(switchMessage);
+        card.appendChild(switches);
         return card;
     }
 
