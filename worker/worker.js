@@ -1,4 +1,4 @@
-// Frosty Tunes Worker v4.1 (Cloudflare Worker)
+// Frosty Tunes Worker v4.3 (Cloudflare Worker)
 //
 // Public (as before):
 //   GET  /stats                 latest counts-only snapshot for the website
@@ -17,6 +17,7 @@
 // Logged-in users:
 //   GET  /me                          who they are + the servers they manage that the bot is in
 //   POST /guild/:id/station {station}  queue a station change for one of those servers
+//   POST /guild/:id/settings {nightly_refresh?, station_lock?}  queue a settings change (booleans) for one of those servers
 //
 // Maintenance (the site and dashboard show a pop-up while it is on):
 //   GET  /maintenance                 public {on, message, since}
@@ -215,6 +216,8 @@ function sanitizeStatus(body) {
       channel: g.channel == null ? null : text(g.channel, 100),
       playing: Boolean(g.playing),
       fallback: Boolean(g.fallback),
+      nightly_refresh: g.nightly_refresh !== false,   // on unless the server turned it off
+      station_lock: g.station_lock === true,
     }));
 
   const errors = (Array.isArray(body.errors) ? body.errors : [])
@@ -438,7 +441,14 @@ async function handleMe(request, env) {
   const guilds = status
     ? status.guilds
         .filter((g) => manageable.has(g.id))
-        .map((g) => ({ ...g, pending: queue[g.id] ? queue[g.id].station : null }))
+        .map((g) => {
+          const waiting = queue[`settings:${g.id}`];
+          return {
+            ...g,
+            pending: queue[g.id] ? queue[g.id].station : null,
+            pending_settings: waiting ? { nightly_refresh: waiting.nightly_refresh, station_lock: waiting.station_lock } : null,
+          };
+        })
     : [];
 
   return json(
@@ -495,6 +505,53 @@ async function handleSetStation(request, env, guildId) {
 
   session.data.last_command = now;
   session.data.expires = now + SESSION_SECONDS * 1000; // saving the session restarts its hour, so the countdown must too
+  await env.STATS.put(session.key, JSON.stringify(session.data), { expirationTtl: SESSION_SECONDS });
+
+  return json({ ok: true, queued: command.id }, 200, request);
+}
+
+async function handleSetSettings(request, env, guildId) {
+  if (!sameSiteWrite(request)) return json({ error: "forbidden" }, 403, request);
+  const session = await getSession(request, env);
+  if (!session) return json({ error: "not logged in" }, 401, request);
+  if (!isSnowflake(guildId)) return json({ error: "bad server" }, 400, request);
+  if (!session.data.guilds.includes(guildId)) return json({ error: "you do not manage that server" }, 403, request);
+  const status = await env.STATS.get("admin:status", "json");
+  if (!status || !status.guilds.some((g) => g.id === guildId)) {
+    return json({ error: "the bot is not in that server" }, 404, request);
+  }
+
+  const parsed = await readBody(request);
+  if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+  const body = parsed.body || {};
+  const change = {};
+  if (typeof body.nightly_refresh === "boolean") change.nightly_refresh = body.nightly_refresh;
+  if (typeof body.station_lock === "boolean") change.station_lock = body.station_lock;
+  if (Object.keys(change).length === 0) return json({ error: "nothing to change" }, 400, request);
+
+  const now = Date.now();
+  if (now - (session.data.last_command || 0) < COMMAND_COOLDOWN_MS) {
+    return json({ error: "slow down a little" }, 429, request);
+  }
+
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  const key = `settings:${guildId}`;
+  const waiting = queue[key] && queue[key].type === "set_settings" ? queue[key] : {};
+  const command = {
+    id: randomToken(8),
+    type: "set_settings",
+    guild_id: guildId,
+    ...(typeof waiting.nightly_refresh === "boolean" ? { nightly_refresh: waiting.nightly_refresh } : {}),
+    ...(typeof waiting.station_lock === "boolean" ? { station_lock: waiting.station_lock } : {}),
+    ...change,   // two quick switches become one command; the newest value of each wins
+    by: session.data.id,
+    at: new Date(now).toISOString(),
+  };
+  queue[key] = command;
+  await env.STATS.put("cmds", JSON.stringify(queue));
+
+  session.data.last_command = now;
+  session.data.expires = now + SESSION_SECONDS * 1000;
   await env.STATS.put(session.key, JSON.stringify(session.data), { expirationTtl: SESSION_SECONDS });
 
   return json({ ok: true, queued: command.id }, 200, request);
@@ -820,6 +877,11 @@ export default {
       if (stationMatch && request.method === "POST") {
         if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
         return await handleSetStation(request, env, stationMatch[1]);
+      }
+      const settingsMatch = path.match(/^\/guild\/([0-9]+)\/settings$/);
+      if (settingsMatch && request.method === "POST") {
+        if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
+        return await handleSetSettings(request, env, settingsMatch[1]);
       }
       if (path === "/news" && request.method === "GET") return await handleNewsList(request, env);
       if (path === "/news/all" && request.method === "GET") return await handleNewsAll(request, env);
