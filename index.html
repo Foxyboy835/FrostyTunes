@@ -392,7 +392,8 @@
         .footer-links {
             display: flex;
             justify-content: center;
-            gap: 1.5rem;
+            flex-wrap: wrap;
+            gap: 0.5rem 1.2rem;
             margin-top: 0.8rem;
         }
 
@@ -441,6 +442,7 @@
                 <li><a href="#overview">Overview</a></li>
                 <li><a href="#commands">Commands</a></li>
                 <li><a href="#interactive">Interactive</a></li>
+                <li><a href="/faq/">FAQ</a></li>
                 <li><a href="/news/">News</a></li>
                 <li><a href="/dashboard/">Dashboard</a></li>
             </ul>
@@ -560,6 +562,7 @@
                 <p>Reports API response speed and current host uptime.</p>
             </div>
         </div>
+        <p style="text-align:center;margin-top:1.25rem"><a href="/commands/">See who can use each command, plus /refresh and /track &rarr;</a></p>
     </section>
 
     <!-- INTERACTIVE MINI-GAME -->
@@ -580,6 +583,12 @@
     <footer>
         <p>&copy; 2026 Frosty Tunes. All rights reserved.</p>
         <div class="footer-links">
+            <a href="faq/">FAQ</a>
+            <span>&bull;</span>
+            <a href="commands/">Commands</a>
+            <span>&bull;</span>
+            <a href="changelog/">Changelog</a>
+            <span>&bull;</span>
             <a href="terms.html">Terms of Service</a>
             <span>&bull;</span>
             <a href="privacy.html">Privacy Policy</a>

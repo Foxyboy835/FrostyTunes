@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.ico" sizes="48x48">
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <title>FAQ | Frosty Tunes</title>
+    <meta name="description" content="Answers to common questions about the Frosty Tunes Discord radio bot: setup, stations, the station lock, nightly refresh and troubleshooting.">
+    <meta property="og:title" content="FAQ | Frosty Tunes">
+    <meta property="og:description" content="Answers to common questions about the Frosty Tunes Discord radio bot: setup, stations, the station lock, nightly refresh and troubleshooting.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="https://frostytunes.com/logo.png">
+    <meta name="twitter:card" content="summary">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/site-pages.css">
+</head>
+<body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+        <a class="brand" href="/"><img src="/logo.png" alt="" onerror="this.style.display='none'"><span>Frosty Tunes</span></a>
+        <nav aria-label="Main"><ul><li><a href="/faq/" aria-current="page">FAQ</a></li><li><a href="/commands/">Commands</a></li><li><a href="/changelog/">Changelog</a></li><li><a href="/news/">News</a></li><li><a href="/dashboard/">Dashboard</a></li></ul></nav>
+    </header>
+    <main id="main"><div class="panel">
+<h1>Frequently asked questions</h1>
+<p class="lede">Quick answers about Frosty Tunes. Can't find yours? Ask in the Support server.</p>
+<details><summary>How do I add Frosty Tunes to my server?</summary>
+<p>Use the <a href="https://discord.com/oauth2/authorize?client_id=1436513934063702018&amp;permissions=36700160&amp;integration_type=0&amp;scope=applications.commands+bot" target="_blank" rel="noopener noreferrer">invite link</a> and pick your server. You need the <strong>Manage Server</strong> permission there. Frosty Tunes asks for <strong>Connect</strong> and <strong>Speak</strong>, which it needs to play audio in voice channels.</p>
+</details>
+<details><summary>How do I start the music?</summary>
+<p>Join a voice channel and type <code>/play</code>. Frosty Tunes joins your channel and starts the station your server has picked. Use <code>/tune</code> to choose a different station, and <code>/stop</code> to make it leave.</p>
+</details>
+<details><summary>The radio went quiet. What should I do?</summary>
+<ul class="plain"><li>Try <code>/refresh</code>. It gives the stream a fresh start. You need to be in the same voice channel as the bot, or have Manage Server. It can be used once a minute.</li><li>Still nothing? Use <code>/stop</code>, then <code>/play</code> again.</li><li>If the bot is not in a voice channel at all (for example it was removed), join one and use <code>/play</code>.</li></ul><p>Still stuck? Ask in our <a href="https://discord.gg/Gpg2RRKm7b" target="_blank" rel="noopener noreferrer">Support server</a>.</p>
+</details>
+<details><summary>What is the fallback audio?</summary>
+<p>Sometimes a station goes offline for a while. Instead of leaving silence, Frosty Tunes plays a temporary fallback track and keeps checking. When the station is back, it switches over by itself. You do not need to do anything.</p>
+</details>
+<details><summary>What is the nightly refresh?</summary>
+<p>Every night at 3:00 AM Toronto time, Frosty Tunes gives each stream a fresh start by leaving and rejoining voice. This keeps the audio reliable, and you may notice a short gap. Server managers can turn it off for their own server on the <a href="/dashboard/">dashboard</a>.</p>
+</details>
+<details><summary>Can I stop people changing the station?</summary>
+<p>Yes. On the <a href="/dashboard/">dashboard</a>, turn on <strong>Lock the station</strong> for your server. Then only people with <strong>Manage Server</strong> can change the station with <code>/tune</code>. The temporary fallback audio still plays if a station has a problem.</p>
+</details>
+<details><summary>Who can use the dashboard?</summary>
+<p>Anyone who logs in with Discord and has <strong>Manage Server</strong> in a server that has Frosty Tunes. You can change the station, lock it, and switch the nightly refresh on or off. Your login lasts one hour, then you log in again. See the <a href="/privacy.html">Privacy Policy</a> for exactly what is stored.</p>
+</details>
+<details><summary>Which stations are available?</summary>
+<p>Type <code>/tune</code> in your server to see the current list. It includes festive stations such as Christmas Radio FM, Santa Radio and Jazz Christmas, and we add more over time.</p>
+</details>
+<details><summary>Can you add a station?</summary>
+<p>We would love to hear your ideas. Share the station name and its website in our <a href="https://discord.gg/Gpg2RRKm7b" target="_blank" rel="noopener noreferrer">Support server</a>. Stations are run by other people, so we check that they work before adding them.</p>
+</details>
+<details><summary>Does Frosty Tunes see or save who is listening?</summary>
+<p>No. It saves only your server ID, the voice channel and station, and your station lock and nightly refresh choices, so it can rejoin after a restart. It does not store messages, voice audio, or member information. Read the full details in the <a href="/privacy.html">Privacy Policy</a>.</p>
+</details>
+<details><summary>Why is <code>/track</code> missing?</summary>
+<p>The Santa tracker is only offered in December. It comes back every year on December 1st.</p>
+</details>
+<p style="margin-top:1.5rem"><a class="btn" href="https://discord.com/oauth2/authorize?client_id=1436513934063702018&amp;permissions=36700160&amp;integration_type=0&amp;scope=applications.commands+bot" target="_blank" rel="noopener noreferrer">Add Frosty Tunes to a server</a></p>
+    </div></main>
+    <footer>
+        <p>&copy; 2026 Frosty Tunes. All rights reserved.</p>
+        <div class="footer-links">
+            <a href="/">Home</a><span aria-hidden="true">&bull;</span>
+            <a href="/faq/">FAQ</a><span aria-hidden="true">&bull;</span>
+            <a href="/commands/">Commands</a><span aria-hidden="true">&bull;</span>
+            <a href="/changelog/">Changelog</a><span aria-hidden="true">&bull;</span>
+            <a href="/terms.html">Terms of Service</a><span aria-hidden="true">&bull;</span>
+            <a href="/privacy.html">Privacy Policy</a><span aria-hidden="true">&bull;</span>
+            <a href="https://discord.gg/Gpg2RRKm7b" target="_blank" rel="noopener noreferrer">Support</a>
+        </div>
+    </footer>
+    <script src="/maintenance.js" defer></script>
+</body>
+</html>
