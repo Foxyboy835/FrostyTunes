@@ -249,7 +249,7 @@
                 <h2 class="page">Incidents</h2>
             <div class="card">
                 <h2>Post an incident <span class="small">(shown on <a href="/status/" style="text-decoration:underline">frostytunes.com/status</a>)</span></h2>
-                <p class="small">The bot and radio rows turn yellow or red by themselves when something is wrong. Post an incident to explain what happened. The website row only changes when you post an incident that lists it.</p>
+                <p class="small">The bot and radio rows on the status page turn yellow or red by themselves when something is wrong. Post an incident to explain what happened. The website row only changes when you post an incident that lists it.</p>
                 <form id="inc-form" autocomplete="off">
                     <label for="i-target">Add to</label>
                     <select id="i-target"><option value="">A new incident</option></select>
@@ -271,7 +271,9 @@
                     <label class="check"><input type="checkbox" class="i-comp" value="bot"> Bot &amp; commands</label>
                     <label class="check"><input type="checkbox" class="i-comp" value="streams"> Radio streams</label>
                     <label class="check"><input type="checkbox" class="i-comp" value="site"> Website &amp; dashboard</label>
-                    <label for="i-message">Message <span id="i-count"></span></label>
+                    <label class="check"><input type="checkbox" id="i-banner" checked> Show a red bar at the top of every page of the website while it is open</label>
+                    <p class="small">The bar shows the title and your latest message, and goes away when you mark the incident fixed. Untick it for small problems that only need a note on the status page.</p>
+                    <label for="i-message">Message (shown on the status page and in the red bar) <span id="i-count"></span></label>
                     <textarea id="i-message" maxlength="1000" required></textarea>
                     <div class="row">
                         <button class="btn" id="i-save" type="submit">Post</button>
@@ -865,6 +867,7 @@
             $("i-title").value = inc.title;
             $("i-status").value = inc.status;
             $("i-impact").value = inc.impact || "partial";
+            $("i-banner").checked = inc.banner === true;
             Array.prototype.forEach.call(document.querySelectorAll(".i-comp"), function (c) { c.checked = inc.components.indexOf(c.value) >= 0; });
             $("i-message").value = "";
         }
@@ -873,7 +876,7 @@
     function clearIncForm() {
         $("i-target").value = "";
         $("i-title").value = ""; $("i-message").value = "";
-        $("i-status").value = "investigating"; $("i-impact").value = "partial";
+        $("i-status").value = "investigating"; $("i-impact").value = "partial"; $("i-banner").checked = true;
         Array.prototype.forEach.call(document.querySelectorAll(".i-comp"), function (c) { c.checked = false; });
         onTargetChange(false);
         $("i-count").textContent = "";
@@ -884,7 +887,7 @@
         var head = el("div", "head");
         head.appendChild(el("strong", "", inc.title));
         head.appendChild(el("span", "tagpill" + (inc.status === "fixed" ? " new" : " heads-up"), INC_STATUS[inc.status] || inc.status));
-        head.appendChild(el("span", "small", inc.impact === "down" ? "Down" : "Some servers affected"));
+        head.appendChild(el("span", "small", (inc.impact === "down" ? "Down" : "Some servers affected") + (inc.banner && inc.status !== "fixed" ? " · red bar on" : "")));
         box.appendChild(head);
         box.appendChild(el("div", "small", inc.components.map(function (c) { return INC_COMP[c] || c; }).join(", ") + " · started " + incWhen(inc.created) + (inc.resolved ? " · fixed " + incWhen(inc.resolved) : "")));
         var last = inc.updates && inc.updates.length ? inc.updates[inc.updates.length - 1] : null;
@@ -957,7 +960,7 @@
         event.preventDefault();
         var inc = incTarget();
         var comps = Array.prototype.filter.call(document.querySelectorAll(".i-comp"), function (c) { return c.checked; }).map(function (c) { return c.value; });
-        var payload = { title: $("i-title").value.trim(), status: $("i-status").value, impact: $("i-impact").value, components: comps, message: $("i-message").value.trim() };
+        var payload = { title: $("i-title").value.trim(), status: $("i-status").value, impact: $("i-impact").value, components: comps, banner: $("i-banner").checked, message: $("i-message").value.trim() };
         if (!payload.title || !payload.message) { incMsg("Add a title and a message.", true); return; }
         if (!comps.length) { incMsg("Tick at least one thing that is affected.", true); return; }
         var save = $("i-save");

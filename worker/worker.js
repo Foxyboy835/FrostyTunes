@@ -20,7 +20,7 @@
 //   POST /guild/:id/settings {nightly_refresh?, station_lock?}  queue a settings change (booleans) for one of those servers
 //
 // Maintenance (the site and dashboard show a pop-up while it is on):
-//   GET  /maintenance                 public {on, message, since}
+//   GET  /maintenance                 public {on, message, since, incident} (incident = the open one shown as the red site bar, or null)
 //
 // News (the public page frostytunes.com/news):
 //   GET  /news                        public list of updates that are live, newest first
@@ -594,9 +594,24 @@ async function readMaintenance(env) {
   return { on: Boolean(m && m.on), message: (m && m.message) || DEFAULT_MAINT_MESSAGE, since: (m && m.since) || null };
 }
 
+// The newest open incident the owner chose to show as a red bar, for every page of the site. Never throws.
+async function bannerIncident(env) {
+  try {
+    const open = (await readIncidents(env, Date.now()))
+      .filter((i) => i.banner === true && (i.status === "investigating" || i.status === "identified" || i.status === "monitoring"))
+      .sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+    if (!open.length) return null;
+    const last = (open[0].updates || [])[open[0].updates.length - 1];
+    return { title: open[0].title, message: last ? last.message : "", more: open.length - 1 };
+  } catch (e) {
+    return null;
+  }
+}
+
 async function handleMaintenanceGet(request, env) {
   const m = await readMaintenance(env);
-  return json({ on: m.on, message: m.on ? m.message : "", since: m.on ? m.since : null }, 200, request, { "Cache-Control": "public, max-age=30" });
+  const incident = await bannerIncident(env);
+  return json({ on: m.on, message: m.on ? m.message : "", since: m.on ? m.since : null, incident }, 200, request, { "Cache-Control": "public, max-age=30" });
 }
 
 async function handleMaintenanceSet(request, env) {
@@ -982,7 +997,7 @@ function dayLevel(part) {
 
 function publicIncident(inc) {
   return {
-    id: inc.id, title: inc.title, status: inc.status, impact: inc.impact, components: inc.components,
+    id: inc.id, title: inc.title, status: inc.status, impact: inc.impact, components: inc.components, banner: inc.banner === true,
     created: inc.created, resolved: inc.resolved || null,
     updates: (inc.updates || []).map((u) => ({ at: u.at, status: u.status, message: u.message })),
   };
@@ -1050,6 +1065,10 @@ function cleanIncident(body, { create }) {
     if (list.length === 0 || !list.every((c) => COMPONENTS.includes(c))) return { error: "pick at least one of bot, streams, site" };
     out.components = list;
   }
+  if (body.banner !== undefined) {
+    if (typeof body.banner !== "boolean") return { error: "banner must be true or false" };
+    out.banner = body.banner;
+  }
   if (body.message !== undefined) {
     out.message = text(body.message, INCIDENT_MESSAGE_MAX).trim();
     if (!out.message) return { error: "the message cannot be empty" };
@@ -1086,6 +1105,7 @@ async function handleIncidentWrite(request, env, id, action) {
       status: clean.status,
       impact: clean.impact || "partial",
       components: clean.components,
+      banner: clean.banner !== false,
       created: iso,
       resolved: clean.status === "fixed" ? iso : null,
       updates: [{ at: iso, status: clean.status, message: clean.message }],
@@ -1105,6 +1125,7 @@ async function handleIncidentWrite(request, env, id, action) {
   if (clean.title !== undefined) incident.title = clean.title;
   if (clean.impact !== undefined) incident.impact = clean.impact;
   if (clean.components !== undefined) incident.components = clean.components;
+  if (clean.banner !== undefined) incident.banner = clean.banner;
   if (clean.status !== undefined) {
     incident.status = clean.status;
     if (clean.status === "fixed") incident.resolved = incident.resolved || iso;
