@@ -168,7 +168,7 @@
     <!-- POLICY CONTENT -->
     <div class="policy-container">
         <h1>Privacy Policy</h1>
-        <div class="last-updated">Last updated: December 4, 2026</div>
+        <div class="last-updated">Last updated: December 5, 2026</div>
 
         <h2>1. Overview</h2>
         <p>Frosty Tunes ("we", "our", or "us") is committed to protecting your privacy. This Privacy Policy outlines how information is handled when you use our Discord bot and website.</p>
@@ -178,12 +178,12 @@
         <ul>
             <li><strong>Discord IDs:</strong> Temporary interaction data (such as user IDs when executing commands like `/list` or `/cocoa`) to process requests correctly.</li>
             <li><strong>Server Data:</strong> Basic server metadata required for audio playback and voice channel management.</li>
-            <li><strong>Saved server settings:</strong> For each server, we save the server ID, the ID of the voice channel the bot is playing in, and the radio station chosen with <code>/tune</code>. This lets the bot rejoin the same channel and resume playing after it restarts. No names, messages or member information are saved.</li>
+            <li><strong>Saved server settings:</strong> For each server, we save the server ID, the ID of the voice channel the bot is playing in, and the radio station chosen with <code>/tune</code>. If a server manager changes them on the dashboard, we also save whether the station is locked (so only people with Manage Server can change it) and whether the nightly stream refresh is turned off for that server. This lets the bot rejoin the same channel and resume playing after it restarts, and remember those choices. No names, messages or member information are saved.</li>
             <li><strong>Operational logs:</strong> Technical logs (for example, stream errors, the bot joining or leaving a voice channel, and a short status line every few minutes listing each server&rsquo;s ID, station and connection health) may include server and channel IDs. Log files are rotated automatically and are only used to keep the bot running.</li>
             <li><strong>Aggregate statistics:</strong> The bot sends anonymous totals to this website's live status card: number of servers, number of active streams, uptime, latency, and how many servers are listening to each station. These totals contain no server names, IDs or user information.</li>
             <li><strong>Dashboard login (optional):</strong> If you log in to the dashboard with Discord, we ask Discord for your account name and the list of servers you are in (the "identify" and "guilds" permissions). We keep only your Discord user ID, your display name, and the IDs of the servers where you can manage the bot (you have Manage Server). This is stored for 1 hour, then deleted automatically, or sooner if you log out. We never see your password, and we revoke the access Discord gave us right after login. A single cookie keeps you logged in for that hour. We do not use advertising or tracking cookies.</li>
-            <li><strong>Dashboard changes:</strong> When you change a station from the dashboard, the request (server ID, chosen station, and your Discord user ID) waits briefly in Cloudflare until the bot picks it up, usually within seconds. It is then removed.</li>
-            <li><strong>Operator status (private):</strong> To keep the bot running, it also sends a more detailed status to Cloudflare: server names and IDs, the voice channel names, the station each server plays, and recent error messages. It is replaced with every update and can only be seen by the bot's owner on a private admin page. It is never public and never shared.</li>
+            <li><strong>Dashboard changes:</strong> When you change a station or a server switch (station lock, nightly refresh) from the dashboard, the request (server ID, the chosen station or switch, and your Discord user ID) waits briefly in Cloudflare until the bot picks it up, usually within seconds. It is then removed.</li>
+            <li><strong>Operator status (private):</strong> To keep the bot running, it also sends a more detailed status to Cloudflare: server names and IDs, the voice channel names, the station each server plays, how many people are in each server&rsquo;s voice channel (a number only, never who they are, and never counting the bot), and recent error messages. It is replaced with every update and can only be seen by the bot's owner on a private admin page. It is never public and never shared.</li>
             <li><strong>News posts:</strong> News posts on this website, and the announcements the bot shares in the Frosty Tunes support server, are written by us and contain no personal data.</li>
             <li>We do <strong>not</strong> store personal private messages, voice audio streams, or sensitive personal information.</li>
         </ul>
@@ -194,7 +194,7 @@
             <li>Operating bot commands and maintaining reliable audio streams in voice channels.</li>
             <li>Remembering each server's station and voice channel so the bot can rejoin after a restart.</li>
             <li>Showing aggregate, anonymous live statistics on this website.</li>
-            <li>Letting server managers who log in change their server's station from the dashboard, and letting us run the bot, including website maintenance notices and nightly stream refreshes.</li>
+            <li>Letting server managers who log in change their server's station, lock it, or turn its nightly refresh on or off from the dashboard, and letting us run the bot, including website maintenance notices and nightly stream refreshes.</li>
             <li>Ensuring basic security and preventing command abuse.</li>
         </ul>
 
@@ -203,7 +203,7 @@
         <p>Saved server settings are deleted automatically when the bot is removed from your server. If someone uses <code>/stop</code>, or the bot is disconnected from a voice channel, the saved voice channel is cleared and the bot will not rejoin it after a restart. To have anything else removed, contact us through the Support Discord Server below.</p>
 
         <h2>5. Third-Party Services</h2>
-        <p>Frosty Tunes relies on external platforms to operate, including Discord (for bot interactions) and audio stream providers (Christmas Radio, Santa Radio, 181.FM, Jazz Christmas and Cozy Christmas), our audio server software (Lavalink), Discord login (for the optional dashboard), and Cloudflare (which relays the anonymous totals to this website and runs the dashboard login and station requests). Please review their respective privacy policies for how they handle data on their ends.</p>
+        <p>Frosty Tunes relies on external platforms to operate, including Discord (for bot interactions) and audio stream providers (Christmas Radio, Santa Radio, 181.FM, Jazz Christmas, Cozy Christmas and Clubwow Radio), our audio server software (Lavalink), Discord login (for the optional dashboard), and Cloudflare (which relays the anonymous totals to this website and runs the dashboard login and station requests). Please review their respective privacy policies for how they handle data on their ends.</p>
 
         <h2>6. Changes to This Policy</h2>
         <p>We may update this Privacy Policy from time to time. Any changes will be reflected directly on this page with an updated revision date.</p>
