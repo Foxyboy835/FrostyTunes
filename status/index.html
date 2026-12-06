@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.ico" sizes="48x48">
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <title>Status | Frosty Tunes</title>
+    <meta name="description" content="Is Frosty Tunes working? The last 30 days of the bot, the radio streams and the website, plus any problems we have posted.">
+    <meta property="og:title" content="Status | Frosty Tunes">
+    <meta property="og:description" content="Is Frosty Tunes working? The last 30 days of the bot, the radio streams and the website, plus any problems we have posted.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="https://frostytunes.com/logo.png">
+    <meta name="twitter:card" content="summary">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/site-pages.css">
+    <style>
+        :root { --warn: #f59e0b; --down: #ef4444; --none: #3b4a60; }
+        main { max-width: 900px; }
+        .banner { display: flex; align-items: center; gap: .8rem; padding: 1rem 1.2rem; border-radius: 14px; border: 1px solid var(--card-border); font-weight: 700; font-size: 1.15rem; margin: 1rem 0 1.4rem; color: var(--text-light); }
+        .banner .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--none); flex: none; }
+        .banner[data-state="ok"] { border-color: rgba(16,185,129,.45); background: rgba(16,185,129,.1); }
+        .banner[data-state="ok"] .dot { background: var(--ok); box-shadow: 0 0 0 4px rgba(16,185,129,.2); }
+        .banner[data-state="degraded"] { border-color: rgba(245,158,11,.5); background: rgba(245,158,11,.1); }
+        .banner[data-state="degraded"] .dot { background: var(--warn); box-shadow: 0 0 0 4px rgba(245,158,11,.2); }
+        .banner[data-state="down"] { border-color: rgba(239,68,68,.5); background: rgba(239,68,68,.1); }
+        .banner[data-state="down"] .dot { background: var(--down); box-shadow: 0 0 0 4px rgba(239,68,68,.2); }
+        .part { border: 1px solid var(--card-border); border-radius: 14px; padding: 1rem 1.1rem; margin-bottom: .8rem; background: rgba(255,255,255,.03); }
+        .part-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .3rem 1rem; margin-bottom: .6rem; }
+        .part-head h2 { margin: 0; font-size: 1.05rem; }
+        .part-meta { font-size: .88rem; color: var(--text-muted); }
+        .part-meta .st { font-weight: 700; }
+        .st[data-state="ok"] { color: var(--ok); } .st[data-state="degraded"] { color: var(--warn); } .st[data-state="down"] { color: var(--down); }
+        .bars { display: flex; gap: 3px; height: 40px; }
+        .bar { flex: 1; min-width: 0; border: 0; padding: 0; border-radius: 3px; background: var(--none); cursor: pointer; }
+        .bar[data-level="ok"] { background: var(--ok); } .bar[data-level="degraded"] { background: var(--warn); } .bar[data-level="down"] { background: var(--down); }
+        .bar:hover, .bar:focus-visible { filter: brightness(1.25); }
+        .axis { display: flex; justify-content: space-between; color: var(--text-muted); font-size: .75rem; margin-top: .35rem; }
+        .legend { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-size: .8rem; color: var(--text-muted); margin: .4rem 0 1.2rem; }
+        .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--c); }
+        #tip { position: fixed; z-index: 20; max-width: min(300px, calc(100vw - 16px)); background: #0b111e; border: 1px solid var(--card-border); border-radius: 10px; padding: .55rem .75rem; font-size: .85rem; line-height: 1.45; color: var(--text-light); box-shadow: 0 8px 24px rgba(0,0,0,.5); pointer-events: none; }
+        #tip[hidden] { display: none; }
+        #tip .tip-date { font-weight: 700; }
+        #tip .tip-inc { color: var(--text-muted); margin-top: .25rem; }
+        .inc { border-left: 3px solid var(--warn); padding-left: 1rem; margin: 1rem 0 1.4rem; }
+        .inc[data-status="fixed"] { border-left-color: var(--ok); }
+        .inc h3 { font-size: 1.02rem; display: inline; }
+        .pill { display: inline-block; font-size: .7rem; font-weight: 700; text-transform: uppercase; padding: .1rem .5rem; border-radius: 999px; margin-left: .5rem; vertical-align: middle; background: rgba(245,158,11,.18); color: var(--warn); }
+        .pill[data-status="fixed"] { background: rgba(16,185,129,.18); color: var(--ok); }
+        .when { color: var(--text-muted); font-size: .82rem; }
+        .chips { margin: .3rem 0; }
+        .chips span { display: inline-block; font-size: .72rem; padding: .05rem .5rem; border: 1px solid var(--card-border); border-radius: 6px; color: var(--text-muted); margin-right: .3rem; }
+        .updates { list-style: none; margin-top: .4rem; }
+        .updates li { margin: .35rem 0; font-size: .92rem; color: #cbd5e1; }
+        .updates b { color: var(--text-light); }
+        .note { font-size: .78rem; color: var(--text-muted); text-align: center; margin-top: 1.6rem; }
+        #err { color: var(--down); }
+    </style>
+</head>
+<body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+        <a class="brand" href="/"><img src="/logo.png" alt="" onerror="this.style.display='none'"><span>Frosty Tunes</span></a>
+        <nav aria-label="Main"><ul><li><a href="/faq/">FAQ</a></li><li><a href="/commands/">Commands</a></li><li><a href="/changelog/">Changelog</a></li><li><a href="/status/" aria-current="page">Status</a></li><li><a href="/news/">News</a></li><li><a href="/dashboard/">Dashboard</a></li></ul></nav>
+    </header>
+    <main id="main"><div class="panel">
+        <h1>Status</h1>
+        <p class="lede">How Frosty Tunes has been doing over the last 30 days. Hover over, or tap, a bar to see that day.</p>
+        <div class="banner" id="banner" data-state="unknown" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="banner-text">Checking…</span></div>
+        <div id="parts"></div>
+        <div class="legend" aria-label="Colour key">
+            <span style="--c:var(--ok)">Working</span><span style="--c:var(--warn)">Some servers affected</span><span style="--c:var(--down)">Down</span><span style="--c:var(--none)">No data</span>
+        </div>
+        <h2>Incidents</h2>
+        <div id="incidents"><p>Loading…</p></div>
+        <p class="note" id="note">Times are Toronto time. Only daily totals are kept, for 30 days, with no server names or personal data.</p>
+    </div></main>
+    <div id="tip" role="tooltip" hidden></div>
+    <footer>
+        <p>&copy; 2026 Frosty Tunes. All rights reserved.</p>
+        <div class="footer-links">
+            <a href="/">Home</a><span aria-hidden="true">&bull;</span>
+            <a href="/faq/">FAQ</a><span aria-hidden="true">&bull;</span>
+            <a href="/commands/">Commands</a><span aria-hidden="true">&bull;</span>
+            <a href="/changelog/">Changelog</a><span aria-hidden="true">&bull;</span>
+            <a href="/status/" aria-current="page">Status</a><span aria-hidden="true">&bull;</span>
+            <a href="/terms.html">Terms of Service</a><span aria-hidden="true">&bull;</span>
+            <a href="/privacy.html">Privacy Policy</a><span aria-hidden="true">&bull;</span>
+            <a href="https://discord.gg/Gpg2RRKm7b" target="_blank" rel="noopener noreferrer">Support</a>
+        </div>
+    </footer>
+<script>
+(function () {
+    "use strict";
+    var API = "https://api.frostytunes.com";
+    var TZ = "America/Toronto";
+    var PARTS = [
+        { id: "bot", name: "Bot & commands" },
+        { id: "streams", name: "Radio streams" },
+        { id: "site", name: "Website & dashboard" }
+    ];
+    var STATE_TEXT = { ok: "Working", degraded: "Some servers affected", down: "Down", unknown: "No data yet" };
+    var BANNER_TEXT = { ok: "All systems working", degraded: "Some servers are having trouble", down: "Frosty Tunes is having problems", unknown: "No data yet" };
+    var STATUS_TEXT = { investigating: "Investigating", identified: "Identified", monitoring: "Monitoring", fixed: "Fixed" };
+
+    var dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+    var longDay = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+    var shortDay = new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", day: "numeric" });
+    var clock = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+
+    var $ = function (id) { return document.getElementById(id); };
+    function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; }
+
+    function dur(sec) {
+        sec = Math.round(sec);
+        if (sec < 60) return sec + " s";
+        var m = Math.round(sec / 60), h = Math.floor(m / 60);
+        if (h === 0) return m + " min";
+        return h + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
+    }
+    function pct(ok, total) { return total > 0 ? (Math.round(ok / total * 1000) / 10) + "%" : null; }
+    function dayLabel(key) { return longDay.format(new Date(key + "T12:00:00Z")); }
+    function when(iso) { var d = new Date(iso); return shortDay.format(d) + " · " + clock.format(d); }
+    function dayOf(iso) { return dayFmt.format(new Date(iso)); }
+
+    var data = null;
+    var tip = $("tip");
+
+    function incidentsOn(key) {
+        if (!data) return [];
+        return data.incidents.filter(function (i) {
+            var start = dayOf(i.created), end = i.resolved ? dayOf(i.resolved) : dayOf(data.now);
+            return start <= key && key <= end;
+        });
+    }
+
+    function tipFor(part, day) {
+        var p = day[part.id];
+        var box = document.createDocumentFragment();
+        box.appendChild(el("div", "tip-date", dayLabel(day.date)));
+        var total = p.ok + p.degraded + p.down;
+        if (total <= 0) {
+            box.appendChild(el("div", "", "No data for this day"));
+        } else {
+            box.appendChild(el("div", "", part.name + ": " + pct(p.ok, total) + " working"));
+            if (p.down > 0) box.appendChild(el("div", "", "Down for " + dur(p.down)));
+            if (p.degraded > 0) box.appendChild(el("div", "", "Some servers affected for " + dur(p.degraded)));
+        }
+        var inc = incidentsOn(day.date).filter(function (i) { return i.components.indexOf(part.id) !== -1; });
+        inc.forEach(function (i) { box.appendChild(el("div", "tip-inc", "Incident: " + i.title)); });
+        return box;
+    }
+
+    function showTip(btn, part, day) {
+        tip.textContent = "";
+        tip.appendChild(tipFor(part, day));
+        tip.hidden = false;
+        var r = btn.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+        var left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+        var top = r.top - h - 8;
+        if (top < 8) top = r.bottom + 8;
+        tip.style.left = left + "px";
+        tip.style.top = top + "px";
+    }
+    function hideTip() { tip.hidden = true; }
+    var pinned = null;
+
+    function renderParts() {
+        var box = $("parts");
+        box.textContent = "";
+        PARTS.forEach(function (part) {
+            var days = data.days;
+            var ok = 0, total = 0;
+            days.forEach(function (d) { ok += d[part.id].ok; total += d[part.id].ok + d[part.id].degraded + d[part.id].down; });
+            var state = data.current ? data.current[part.id] : "unknown";
+            var card = el("section", "part");
+            card.setAttribute("aria-label", part.name);
+            var head = el("div", "part-head");
+            head.appendChild(el("h2", "", part.name));
+            var meta = el("div", "part-meta");
+            var st = el("span", "st", STATE_TEXT[state]);
+            st.setAttribute("data-state", state);
+            meta.appendChild(st);
+            var p = pct(ok, total);
+            meta.appendChild(document.createTextNode(p ? " · " + p + " over the last 30 days" : " · no data yet"));
+            head.appendChild(meta);
+            card.appendChild(head);
+
+            var bars = el("div", "bars");
+            days.forEach(function (day) {
+                var d = day[part.id];
+                var b = el("button", "bar");
+                b.type = "button";
+                b.setAttribute("data-level", d.level);
+                var t = d.ok + d.degraded + d.down;
+                b.setAttribute("aria-label", dayLabel(day.date) + ": " + (t > 0 ? (d.level === "ok" ? "working" : d.level === "degraded" ? "some servers affected" : "down") : "no data"));
+                b.addEventListener("mouseenter", function () { if (!pinned) showTip(b, part, day); });
+                b.addEventListener("mouseleave", function () { if (!pinned) hideTip(); });
+                b.addEventListener("focus", function () { showTip(b, part, day); });
+                b.addEventListener("blur", function () { pinned = null; hideTip(); });
+                b.addEventListener("click", function (ev) {
+                    ev.stopPropagation();
+                    if (pinned === b) { pinned = null; hideTip(); } else { pinned = b; showTip(b, part, day); }
+                });
+                bars.appendChild(b);
+            });
+            card.appendChild(bars);
+            var axis = el("div", "axis");
+            axis.appendChild(el("span", "", "30 days ago"));
+            axis.appendChild(el("span", "", "Today"));
+            card.appendChild(axis);
+            box.appendChild(card);
+        });
+    }
+
+    function renderBanner() {
+        var s = data.overall || "unknown";
+        $("banner").setAttribute("data-state", s);
+        $("banner-text").textContent = BANNER_TEXT[s] || BANNER_TEXT.unknown;
+    }
+
+    function partName(id) { for (var i = 0; i < PARTS.length; i++) if (PARTS[i].id === id) return PARTS[i].name; return id; }
+
+    function renderIncidents() {
+        var box = $("incidents");
+        box.textContent = "";
+        if (!data.incidents.length) {
+            box.appendChild(el("p", "", "No incidents in the last 30 days."));
+            return;
+        }
+        data.incidents.forEach(function (i) {
+            var wrap = el("article", "inc");
+            wrap.setAttribute("data-status", i.status);
+            var head = el("div");
+            head.appendChild(el("h3", "", i.title));
+            var pill = el("span", "pill", STATUS_TEXT[i.status] || i.status);
+            pill.setAttribute("data-status", i.status);
+            head.appendChild(pill);
+            wrap.appendChild(head);
+            wrap.appendChild(el("div", "when", when(i.created) + (i.resolved ? " to " + when(i.resolved) : " · still open")));
+            var chips = el("div", "chips");
+            i.components.forEach(function (c) { chips.appendChild(el("span", "", partName(c))); });
+            wrap.appendChild(chips);
+            var list = el("ul", "updates");
+            i.updates.slice().reverse().forEach(function (u) {
+                var li = el("li");
+                li.appendChild(el("b", "", (STATUS_TEXT[u.status] || u.status) + " · " + clock.format(new Date(u.at))));
+                li.appendChild(document.createTextNode(" — " + u.message));
+                list.appendChild(li);
+            });
+            wrap.appendChild(list);
+            box.appendChild(wrap);
+        });
+    }
+
+    function render() { renderBanner(); renderParts(); renderIncidents(); }
+
+    function load() {
+        fetch(API + "/status?t=" + Math.floor(Date.now() / 60000)).then(function (r) {
+            if (!r.ok) throw new Error("bad");
+            return r.json();
+        }).then(function (json) {
+            data = json;
+            pinned = null; hideTip();
+            render();
+        }).catch(function () {
+            if (!data) {
+                $("banner").setAttribute("data-state", "unknown");
+                $("banner-text").textContent = "Could not load the status right now. Please try again in a moment.";
+                $("incidents").textContent = "";
+            }
+        });
+    }
+
+    document.addEventListener("click", function () { pinned = null; hideTip(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") { pinned = null; hideTip(); } });
+    window.addEventListener("scroll", function () { pinned = null; hideTip(); }, { passive: true });
+    load();
+    setInterval(load, 60000);
+}());
+</script>
+    <script src="/maintenance.js" defer></script>
+</body>
+</html>

@@ -171,6 +171,7 @@
                 <button class="tab" role="tab" data-view="overview"><span class="ico">&#9776;</span> Overview</button>
                 <button class="tab" role="tab" data-view="servers"><span class="ico">&#9873;</span> Servers</button>
                 <button class="tab" role="tab" data-view="news"><span class="ico">&#9998;</span> News <span class="badge" id="dot-news" hidden title="Unsaved draft"></span></button>
+                <button class="tab" role="tab" data-view="incidents"><span class="ico">&#9873;</span> Incidents <span class="badge red" id="dot-incidents" hidden title="An incident is open"></span></button>
                 <button class="tab" role="tab" data-view="control"><span class="ico">&#9881;</span> Control panel <span class="badge" id="dot-control" hidden title="Maintenance is on"></span></button>
                 <button class="tab" role="tab" data-view="activity"><span class="ico">&#9888;</span> Activity <span class="badge red" id="dot-activity" hidden title="Recent errors"></span></button>
             </nav>
@@ -243,6 +244,50 @@
                 <div id="news-list" style="margin-top:1rem"></div>
             </div>
 
+            </section>
+            <section class="view" id="view-incidents" role="tabpanel" hidden>
+                <h2 class="page">Incidents</h2>
+            <div class="card">
+                <h2>Post an incident <span class="small">(shown on <a href="/status/" style="text-decoration:underline">frostytunes.com/status</a>)</span></h2>
+                <p class="small">The bot and radio rows turn yellow or red by themselves when something is wrong. Post an incident to explain what happened. The website row only changes when you post an incident that lists it.</p>
+                <form id="inc-form" autocomplete="off">
+                    <label for="i-target">Add to</label>
+                    <select id="i-target"><option value="">A new incident</option></select>
+                    <label for="i-title">Title</label>
+                    <input type="text" id="i-title" maxlength="100" required>
+                    <label for="i-status">Status</label>
+                    <select id="i-status">
+                        <option value="investigating">Investigating</option>
+                        <option value="identified">Identified</option>
+                        <option value="monitoring">Monitoring</option>
+                        <option value="fixed">Fixed</option>
+                    </select>
+                    <label for="i-impact">How bad</label>
+                    <select id="i-impact">
+                        <option value="partial">Some servers affected (yellow)</option>
+                        <option value="down">Down (red)</option>
+                    </select>
+                    <label>What is affected</label>
+                    <label class="check"><input type="checkbox" class="i-comp" value="bot"> Bot &amp; commands</label>
+                    <label class="check"><input type="checkbox" class="i-comp" value="streams"> Radio streams</label>
+                    <label class="check"><input type="checkbox" class="i-comp" value="site"> Website &amp; dashboard</label>
+                    <label for="i-message">Message <span id="i-count"></span></label>
+                    <textarea id="i-message" maxlength="1000" required></textarea>
+                    <div class="row">
+                        <button class="btn" id="i-save" type="submit">Post</button>
+                        <button class="btn ghost" id="i-clear" type="button">Clear</button>
+                        <span class="small" id="i-status-msg" role="status"></span>
+                    </div>
+                </form>
+            </div>
+            <div class="card">
+                <h2>Open</h2>
+                <div id="inc-open"><p class="small">None.</p></div>
+            </div>
+            <div class="card">
+                <h2>Past (kept 30 days after they are fixed)</h2>
+                <div id="inc-past"><p class="small">None.</p></div>
+            </div>
             </section>
             <section class="view" id="view-control" role="tabpanel" hidden>
                 <h2 class="page">Control panel</h2>
@@ -390,6 +435,7 @@
         }
         only("panel");
         if (!newsStarted) { newsStarted = true; loadNews(); }
+        if (!incStarted) { incStarted = true; loadIncidents(); }
 
         var playing = s.guilds.filter(function (g) { return g.playing; }).length;
         $("s-servers").textContent = s.guilds.length;
@@ -774,8 +820,164 @@
     if (readDraft()) { newsStatus("Draft restored."); $("dot-news").hidden = false; }
 
 
+    // ----- incidents -----
+    var incidents = [];
+    var INC_COMP = { bot: "Bot & commands", streams: "Radio streams", site: "Website & dashboard" };
+    var INC_STATUS = { investigating: "Investigating", identified: "Identified", monitoring: "Monitoring", fixed: "Fixed" };
+    var incStarted = false;
+    var armedDelete = null;
+
+    function incMsg(text, bad) {
+        var n = $("i-status-msg");
+        n.textContent = text || "";
+        n.className = "small" + (bad ? " bad" : "");
+    }
+
+    function incWhen(iso) {
+        try { return new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return iso; }
+    }
+
+    function incTarget() {
+        var id = $("i-target").value;
+        for (var i = 0; i < incidents.length; i++) if (incidents[i].id === id) return incidents[i];
+        return null;
+    }
+
+    function fillTargets() {
+        var sel = $("i-target"), keep = sel.value;
+        sel.textContent = "";
+        var first = document.createElement("option");
+        first.value = ""; first.textContent = "A new incident";
+        sel.appendChild(first);
+        incidents.forEach(function (inc) {
+            var o = document.createElement("option");
+            o.value = inc.id;
+            o.textContent = inc.title + (inc.status === "fixed" ? " (fixed)" : "");
+            sel.appendChild(o);
+        });
+        sel.value = incidents.some(function (i) { return i.id === keep; }) ? keep : "";
+    }
+
+    function onTargetChange(setFields) {
+        var inc = incTarget();
+        $("i-save").textContent = inc ? "Post update" : "Post";
+        if (inc && setFields) {
+            $("i-title").value = inc.title;
+            $("i-status").value = inc.status;
+            $("i-impact").value = inc.impact || "partial";
+            Array.prototype.forEach.call(document.querySelectorAll(".i-comp"), function (c) { c.checked = inc.components.indexOf(c.value) >= 0; });
+            $("i-message").value = "";
+        }
+    }
+
+    function clearIncForm() {
+        $("i-target").value = "";
+        $("i-title").value = ""; $("i-message").value = "";
+        $("i-status").value = "investigating"; $("i-impact").value = "partial";
+        Array.prototype.forEach.call(document.querySelectorAll(".i-comp"), function (c) { c.checked = false; });
+        onTargetChange(false);
+        $("i-count").textContent = "";
+    }
+
+    function incCard(inc) {
+        var box = el("div", "newsitem");
+        var head = el("div", "head");
+        head.appendChild(el("strong", "", inc.title));
+        head.appendChild(el("span", "tagpill" + (inc.status === "fixed" ? " new" : " heads-up"), INC_STATUS[inc.status] || inc.status));
+        head.appendChild(el("span", "small", inc.impact === "down" ? "Down" : "Some servers affected"));
+        box.appendChild(head);
+        box.appendChild(el("div", "small", inc.components.map(function (c) { return INC_COMP[c] || c; }).join(", ") + " · started " + incWhen(inc.created) + (inc.resolved ? " · fixed " + incWhen(inc.resolved) : "")));
+        var last = inc.updates && inc.updates.length ? inc.updates[inc.updates.length - 1] : null;
+        if (last) box.appendChild(el("div", "", last.message));
+        var row = el("div", "row");
+        var upd = el("button", "btn ghost sm", "Add update");
+        upd.type = "button";
+        upd.addEventListener("click", function () {
+            $("i-target").value = inc.id; onTargetChange(true);
+            $("i-message").focus();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+        row.appendChild(upd);
+        if (inc.status !== "fixed") {
+            var fix = el("button", "btn ghost sm", "Mark fixed");
+            fix.type = "button";
+            fix.addEventListener("click", function () {
+                $("i-target").value = inc.id; onTargetChange(true);
+                $("i-status").value = "fixed";
+                $("i-message").focus();
+                incMsg("Write a short message saying it is fixed, then press Post update.");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+            });
+            row.appendChild(fix);
+        }
+        var del = el("button", "btn danger sm", "Delete");
+        del.type = "button";
+        del.addEventListener("click", function () {
+            if (armedDelete !== inc.id) { armedDelete = inc.id; del.textContent = "Really delete?"; return; }
+            armedDelete = null;
+            del.disabled = true;
+            fetch(API + "/incidents/" + inc.id + "/delete", { method: "POST", credentials: "include" }).then(function (r) {
+                if (!r.ok) throw new Error("bad");
+                incMsg("Deleted.");
+                loadIncidents();
+            }).catch(function () { del.disabled = false; incMsg("Could not delete.", true); });
+        });
+        row.appendChild(del);
+        box.appendChild(row);
+        return box;
+    }
+
+    function renderIncidents() {
+        fillTargets();
+        var open = incidents.filter(function (i) { return i.status !== "fixed"; });
+        var past = incidents.filter(function (i) { return i.status === "fixed"; });
+        var o = $("inc-open"), p = $("inc-past");
+        o.textContent = ""; p.textContent = "";
+        if (!open.length) o.appendChild(el("p", "small", "None."));
+        open.forEach(function (i) { o.appendChild(incCard(i)); });
+        if (!past.length) p.appendChild(el("p", "small", "None."));
+        past.forEach(function (i) { p.appendChild(incCard(i)); });
+        $("dot-incidents").hidden = open.length === 0;
+    }
+
+    function loadIncidents() {
+        fetch(API + "/status?t=" + Date.now()).then(function (r) {
+            if (!r.ok) throw new Error("bad");
+            return r.json();
+        }).then(function (data) {
+            incidents = Array.isArray(data.incidents) ? data.incidents : [];
+            renderIncidents();
+        }).catch(function () { incMsg("Could not load the incident list.", true); });
+    }
+
+    $("i-target").addEventListener("change", function () { onTargetChange(true); });
+    $("i-message").addEventListener("input", function () { $("i-count").textContent = "(" + $("i-message").value.length + " / 1000)"; });
+    $("i-clear").addEventListener("click", function () { clearIncForm(); incMsg(""); });
+    $("inc-form").addEventListener("submit", function (event) {
+        event.preventDefault();
+        var inc = incTarget();
+        var comps = Array.prototype.filter.call(document.querySelectorAll(".i-comp"), function (c) { return c.checked; }).map(function (c) { return c.value; });
+        var payload = { title: $("i-title").value.trim(), status: $("i-status").value, impact: $("i-impact").value, components: comps, message: $("i-message").value.trim() };
+        if (!payload.title || !payload.message) { incMsg("Add a title and a message.", true); return; }
+        if (!comps.length) { incMsg("Tick at least one thing that is affected.", true); return; }
+        var save = $("i-save");
+        save.disabled = true; incMsg("Saving…");
+        fetch(API + (inc ? "/incidents/" + inc.id : "/incidents"), {
+            method: "POST", credentials: "include",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+        }).then(function (r) {
+            return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; });
+        }).then(function (res) {
+            save.disabled = false;
+            if (!res.ok) { incMsg(res.status === 401 ? "You were logged out. Refresh the page and log in again." : (res.data.error || "Could not save."), true); return; }
+            clearIncForm();
+            incMsg(inc ? "Update posted." : "Incident posted. It is on the status page now.");
+            loadIncidents();
+        }).catch(function () { save.disabled = false; incMsg("Could not reach the Worker. Try again.", true); });
+    });
+
     // ----- tabs -----
-    var VIEWS = ["overview", "servers", "news", "control", "activity"];
+    var VIEWS = ["overview", "servers", "news", "incidents", "control", "activity"];
     function showView(name, remember) {
         if (VIEWS.indexOf(name) < 0) name = "overview";
         VIEWS.forEach(function (v) { $("view-" + v).hidden = v !== name; });
