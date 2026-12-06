@@ -364,6 +364,22 @@
         return m + "m";
     }
 
+    // Servers in voice and playing come first (most listeners at the top), then fallback or silent ones,
+    // then servers the bot is not in voice for. Ties are A to Z.
+    function serverRank(g) {
+        if (!g.channel) return 2;
+        return (g.playing && !g.fallback) ? 0 : 1;
+    }
+    function serverOrder(a, b) {
+        var ra = serverRank(a), rb = serverRank(b);
+        if (ra !== rb) return ra - rb;
+        if (ra < 2) {
+            var d = (b.listeners || 0) - (a.listeners || 0);
+            if (d !== 0) return d;
+        }
+        return a.name.localeCompare(b.name);
+    }
+
     function render(data) {
         setExpiry(data.session_seconds_left);
         var s = data.status;
@@ -408,7 +424,7 @@
         s.stations.forEach(function (st) { names[st.key] = st.name; });
         var rows = $("guild-rows");
         rows.textContent = "";
-        s.guilds.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (g) {
+        s.guilds.slice().sort(serverOrder).forEach(function (g) {
             var tr = el("div", "srv");
             var top = el("div", "srv-top");
             top.appendChild(el("span", "srv-name", g.name));
