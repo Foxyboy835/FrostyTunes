@@ -370,6 +370,11 @@
             outline: none;
         }
 
+        a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
+            outline: 2px solid #7cc4ff;
+            outline-offset: 3px;
+        }
+
         .widget-result {
             margin-top: 1.2rem;
             font-weight: 700;
@@ -428,7 +433,7 @@
     </div>
 
     <!-- FALLING SNOW CANVAS -->
-    <canvas id="snowflake-canvas"></canvas>
+    <canvas id="snowflake-canvas" aria-hidden="true"></canvas>
 
     <!-- HEADER -->
     <header>
@@ -630,7 +635,13 @@
 
             requestAnimationFrame(drawSnow);
         }
-        drawSnow();
+        // Respect "reduce motion": no falling snow for people who asked for less movement
+        const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduceMotion) {
+            canvas.style.display = 'none';
+        } else {
+            drawSnow();
+        }
 
         // --- 2. LIVE CHRISTMAS COUNTDOWN ---
         function updateCountdown() {
