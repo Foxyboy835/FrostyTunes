@@ -8,6 +8,17 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <title>Frosty Tunes | Seasonal Radio Bot for Discord</title>
+    <meta name="description" content="Frosty Tunes is a Discord bot that streams festive holiday radio 24/7 in your voice channels. Pick a station, lock it, and enjoy.">
+    <meta name="theme-color" content="#0b111e">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Frosty Tunes">
+    <meta property="og:title" content="Frosty Tunes | Festive Radio for Discord">
+    <meta property="og:description" content="24/7 holiday radio for your Discord voice channels. Add Frosty Tunes to your server in seconds.">
+    <meta property="og:url" content="https://frostytunes.com/">
+    <meta property="og:image" content="https://frostytunes.com/logo.png">
+    <meta property="og:image:width" content="500">
+    <meta property="og:image:height" content="500">
+    <meta name="twitter:card" content="summary">
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -109,6 +120,20 @@
             position: relative;
             z-index: 20;
         }
+
+        .latest-update {
+            display: inline-block;
+            margin-top: 1.25rem;
+            padding: 0.45rem 1rem;
+            border: 1px solid var(--card-border);
+            border-radius: 50px;
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            max-width: 100%;
+        }
+        .latest-update strong { color: var(--text-light); }
+        .latest-update[hidden] { display: none; }
 
         .badge {
             display: inline-block;
@@ -460,6 +485,7 @@
                 Support Discord
             </a>
         </div>
+        <a class="latest-update" id="latest-update" href="/news/" hidden><span>Latest update:</span> <strong id="latest-title"></strong> <span id="latest-date"></span></a>
     </section>
 
     <!-- STATS DASHBOARD -->
@@ -587,6 +613,27 @@
             <a href="https://discord.gg/Gpg2RRKm7b" target="_blank">Support</a>
         </div>
     </footer>
+
+    <!-- LATEST NEWS LINE (hidden if the news cannot be loaded) -->
+    <script>
+        (function () {
+            try {
+                fetch('https://api.frostytunes.com/news', { cache: 'no-store' })
+                    .then(function (r) { if (!r.ok) throw new Error('bad status'); return r.json(); })
+                    .then(function (data) {
+                        var posts = Array.isArray(data.posts) ? data.posts.slice() : [];
+                        posts.sort(function (a, b) { return Date.parse(b.created) - Date.parse(a.created); });
+                        var p = posts[0];
+                        if (!p || !p.title) return;
+                        document.getElementById('latest-title').textContent = String(p.title).slice(0, 90);
+                        var t = Date.parse(p.created);
+                        if (!isNaN(t)) document.getElementById('latest-date').textContent = '\u00B7 ' + new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+                        document.getElementById('latest-update').hidden = false;
+                    })
+                    .catch(function () { /* leave it hidden */ });
+            } catch (e) { /* leave it hidden */ }
+        })();
+    </script>
 
     <!-- JAVASCRIPT FOR SNOW, COUNTDOWN, AND WIDGET -->
     <script>
