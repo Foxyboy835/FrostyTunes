@@ -1,4 +1,4 @@
-// Frosty Tunes Worker v4.3 (Cloudflare Worker)
+// Frosty Tunes Worker v4.4 (Cloudflare Worker)
 //
 // Public (as before):
 //   GET  /stats                 latest counts-only snapshot for the website
@@ -20,12 +20,18 @@
 //   POST /guild/:id/settings {nightly_refresh?, station_lock?}  queue a settings change (booleans) for one of those servers
 //
 // Maintenance (the site and dashboard show a pop-up while it is on):
-//   GET  /maintenance                 public {on, message, since}
+//   GET  /maintenance                 public {on, message, since, incident} (incident = the open one shown as the red site bar, or null)
 //
 // News (the public page frostytunes.com/news):
 //   GET  /news                        public list of updates that are live, newest first
 //
+// Status page (frostytunes.com/status):
+//   GET  /status                      public: today's state, the last 30 days (daily totals) and the incident list
+//
 // Owner only (OWNER_ID):
+//   POST /incidents                   open an incident {title, status, impact, components, message}
+//   POST /incidents/:id               add an update {status?, impact?, components?, message?} or rename {title}
+//   POST /incidents/:id/delete        remove one
 //   GET  /admin/status                everything the bot reported
 //   GET  /news/all                    every post, including scheduled ones
 //   POST /news                        publish or schedule {title, body, tag, publish_at?, announce?}
@@ -37,6 +43,12 @@
 // Announcing: the Worker queues "announce_news" / "edit_news" for the bot (same queue the bot already polls), and
 // the bot posts them in the support server. A scheduled post is announced when its time comes: the bot's
 // regular poll is what notices (no cron needed).
+//
+// How the status page works: every private status the bot sends (about every 5 minutes) is also a heartbeat. The
+// Worker adds the time since the last one to today's totals for "bot", "streams" and "site" (ok / degraded / down).
+// No report for 12 minutes means the bot is down. Only daily totals are kept, for 30 days; no server names or ids.
+// An open incident (investigating / identified) raises the state of the parts it lists. Incidents are deleted
+// 30 days after they are fixed.
 //
 // Bindings: KV "STATS"; secrets STATS_KEY, DISCORD_CLIENT_SECRET; variables DISCORD_CLIENT_ID, OWNER_ID.
 
@@ -246,6 +258,11 @@ async function handleBot(request, env, path) {
     const clean = sanitizeStatus(parsed.body);
     if (!clean) return json({ error: "invalid body" }, 400, request);
     await env.STATS.put("admin:status", JSON.stringify(clean));
+    try {
+      await recordStatus(env, clean, Date.now());   // the status page's daily totals; never allowed to fail the bot's report
+    } catch (e) {
+      /* ignore */
+    }
     return json({ ok: true }, 200, request);
   }
 
@@ -577,9 +594,24 @@ async function readMaintenance(env) {
   return { on: Boolean(m && m.on), message: (m && m.message) || DEFAULT_MAINT_MESSAGE, since: (m && m.since) || null };
 }
 
+// The newest open incident the owner chose to show as a red bar, for every page of the site. Never throws.
+async function bannerIncident(env) {
+  try {
+    const open = (await readIncidents(env, Date.now()))
+      .filter((i) => i.banner === true && (i.status === "investigating" || i.status === "identified" || i.status === "monitoring"))
+      .sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+    if (!open.length) return null;
+    const last = (open[0].updates || [])[open[0].updates.length - 1];
+    return { title: open[0].title, message: last ? last.message : "", more: open.length - 1 };
+  } catch (e) {
+    return null;
+  }
+}
+
 async function handleMaintenanceGet(request, env) {
   const m = await readMaintenance(env);
-  return json({ on: m.on, message: m.on ? m.message : "", since: m.on ? m.since : null }, 200, request, { "Cache-Control": "public, max-age=30" });
+  const incident = await bannerIncident(env);
+  return json({ on: m.on, message: m.on ? m.message : "", since: m.on ? m.since : null, incident }, 200, request, { "Cache-Control": "public, max-age=30" });
 }
 
 async function handleMaintenanceSet(request, env) {
@@ -851,6 +883,258 @@ async function handleNewsWrite(request, env, id, action) {
   return json({ ok: true, post: ownerPost(post, now) }, 200, request);
 }
 
+// ---------- status page: daily totals + incidents ----------
+
+const STATUS_TZ = "America/Toronto";
+const STATUS_DAYS = 30;
+const RECORD_GAP_MS = 12 * 60000;       // no report for this long: the bot is down
+const ASSUMED_OK_MS = 5 * 60000;        // the first 5 minutes after a report still count as what it reported
+const MAX_ATTRIBUTE_MS = 8 * 86400000;  // never fill in more than 8 days of silence at once
+const DAY_DOWN_SECONDS = 3600;          // a day with an hour or more of "down" shows red
+const DAY_AFFECTED_SECONDS = 600;       // a day with 10 minutes or more of trouble shows orange
+const COMPONENTS = ["bot", "streams", "site"];
+const STATE_RANK = { ok: 0, degraded: 1, down: 2 };
+const INCIDENT_STATUSES = ["investigating", "identified", "monitoring", "fixed"];
+const INCIDENT_IMPACTS = ["partial", "down"];
+const MAX_INCIDENTS = 50;
+const MAX_INCIDENT_UPDATES = 30;
+const INCIDENT_TITLE_MAX = 100;
+const INCIDENT_MESSAGE_MAX = 1000;
+const INCIDENT_KEEP_MS = 30 * 86400000;
+
+const dayFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: STATUS_TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+
+function dayKey(ms) {
+  return dayFormatter.format(new Date(ms));   // "2026-12-06"
+}
+
+// Calendar arithmetic on a "YYYY-MM-DD" key (noon UTC so a daylight-saving change can never skip or repeat a day).
+function shiftDay(key, days) {
+  return new Date(Date.parse(`${key}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+}
+
+function worse(a, b) {
+  return STATE_RANK[b] > STATE_RANK[a] ? b : a;
+}
+
+async function readIncidents(env, now) {
+  const list = (await env.STATS.get("incidents", "json")) || [];
+  return list.filter((i) => !i.resolved || now - Date.parse(i.resolved) < INCIDENT_KEEP_MS);
+}
+
+// The state an open incident forces on each part. "monitoring" and "fixed" no longer count.
+function incidentStates(incidents) {
+  const states = { bot: "ok", streams: "ok", site: "ok" };
+  for (const inc of incidents) {
+    if (inc.status !== "investigating" && inc.status !== "identified") continue;
+    const level = inc.impact === "down" ? "down" : "degraded";
+    for (const c of inc.components || []) if (c in states) states[c] = worse(states[c], level);
+  }
+  return states;
+}
+
+// What the bot's own report says, plus whatever the owner declared with an incident.
+function computeStates(clean, incidents) {
+  const states = { bot: clean.maintenance ? "degraded" : "ok", streams: "ok", site: "ok" };
+  const inVoice = clean.guilds.filter((g) => g.channel != null);
+  const affected = inVoice.filter((g) => g.fallback || !g.playing).length;
+  if (inVoice.length > 0 && affected > 0) states.streams = affected / inVoice.length >= 0.5 ? "down" : "degraded";
+  if (clean.nodes.length > 0 && clean.nodes.every((n) => !n.up)) states.streams = "down";
+  const declared = incidentStates(incidents);
+  for (const c of COMPONENTS) states[c] = worse(states[c], declared[c]);
+  return states;
+}
+
+function emptyDay() {
+  const day = {};
+  for (const c of COMPONENTS) day[c] = { ok: 0, degraded: 0, down: 0 };
+  return day;
+}
+
+// Adds the time between two moments to the days it falls on (a minute at a time, so midnight splits correctly).
+function attribute(days, from, to, states) {
+  if (to - from > MAX_ATTRIBUTE_MS) from = to - MAX_ATTRIBUTE_MS;
+  for (let t = from; t < to; ) {
+    const step = Math.min(60000, to - t);
+    const key = dayKey(t);
+    const day = (days[key] = days[key] || emptyDay());
+    for (const c of COMPONENTS) day[c][states[c]] += step / 1000;
+    t += step;
+  }
+}
+
+async function recordStatus(env, clean, now) {
+  const data = (await env.STATS.get("status:data", "json")) || { last: null, states: null, days: {} };
+  const incidents = await readIncidents(env, now);
+  const states = computeStates(clean, incidents);
+
+  if (data.last != null && now > data.last) {
+    const gap = now - data.last;
+    if (gap <= RECORD_GAP_MS) {
+      attribute(data.days, data.last, now, states);
+    } else {
+      attribute(data.days, data.last, data.last + ASSUMED_OK_MS, data.states || states);
+      const declared = incidentStates(incidents);
+      attribute(data.days, data.last + ASSUMED_OK_MS, now, { bot: "down", streams: "down", site: declared.site });
+    }
+  }
+  data.last = now;
+  data.states = states;
+  if (!data.since) data.since = dayKey(now);
+
+  const oldest = shiftDay(dayKey(now), -(STATUS_DAYS + 1));
+  for (const key of Object.keys(data.days)) if (key < oldest) delete data.days[key];   // self-deleting after 30 days
+  await env.STATS.put("status:data", JSON.stringify(data));
+}
+
+function dayLevel(part) {
+  const total = part.ok + part.degraded + part.down;
+  if (total <= 0) return "none";
+  if (part.down >= DAY_DOWN_SECONDS) return "down";
+  if (part.degraded + part.down >= DAY_AFFECTED_SECONDS) return "degraded";
+  return "ok";
+}
+
+function publicIncident(inc) {
+  return {
+    id: inc.id, title: inc.title, status: inc.status, impact: inc.impact, components: inc.components, banner: inc.banner === true,
+    created: inc.created, resolved: inc.resolved || null,
+    updates: (inc.updates || []).map((u) => ({ at: u.at, status: u.status, message: u.message })),
+  };
+}
+
+async function handleStatusGet(request, env) {
+  const now = Date.now();
+  const data = (await env.STATS.get("status:data", "json")) || { last: null, states: null, days: {} };
+  const incidents = await readIncidents(env, now);
+  const declared = incidentStates(incidents);
+
+  let current = null;
+  if (data.last != null) {
+    const silent = now - data.last > RECORD_GAP_MS;
+    current = {};
+    for (const c of COMPONENTS) {
+      const base = silent && c !== "site" ? "down" : (data.states && data.states[c]) || "ok";
+      current[c] = worse(base, declared[c]);
+    }
+  }
+  const overall = current ? COMPONENTS.reduce((acc, c) => worse(acc, current[c]), "ok") : "unknown";
+
+  const today = dayKey(now);
+  const days = [];
+  for (let i = STATUS_DAYS - 1; i >= 0; i--) {
+    const key = shiftDay(today, -i);
+    const raw = data.days[key] || emptyDay();
+    const entry = { date: key };
+    for (const c of COMPONENTS) {
+      const p = raw[c];
+      entry[c] = { ok: Math.round(p.ok), degraded: Math.round(p.degraded), down: Math.round(p.down), level: dayLevel(p) };
+    }
+    days.push(entry);
+  }
+
+  const out = {
+    now: new Date(now).toISOString(),
+    since: data.since || null,
+    overall,
+    current,
+    days,
+    incidents: incidents.slice().sort((a, b) => Date.parse(b.created) - Date.parse(a.created)).map(publicIncident),
+  };
+  return json(out, 200, request, { "Cache-Control": "public, max-age=60" });
+}
+
+// Returns {title?, status?, impact?, components?, message?} or {error}.
+function cleanIncident(body, { create }) {
+  if (!body || typeof body !== "object") return { error: "invalid body" };
+  const out = {};
+  if (body.title !== undefined) {
+    out.title = text(body.title, INCIDENT_TITLE_MAX).trim();
+    if (!out.title) return { error: "the title cannot be empty" };
+  }
+  if (body.status !== undefined) {
+    if (!INCIDENT_STATUSES.includes(body.status)) return { error: "status must be investigating, identified, monitoring or fixed" };
+    out.status = body.status;
+  }
+  if (body.impact !== undefined) {
+    if (!INCIDENT_IMPACTS.includes(body.impact)) return { error: "impact must be partial or down" };
+    out.impact = body.impact;
+  }
+  if (body.components !== undefined) {
+    const list = Array.isArray(body.components) ? [...new Set(body.components)] : [];
+    if (list.length === 0 || !list.every((c) => COMPONENTS.includes(c))) return { error: "pick at least one of bot, streams, site" };
+    out.components = list;
+  }
+  if (body.banner !== undefined) {
+    if (typeof body.banner !== "boolean") return { error: "banner must be true or false" };
+    out.banner = body.banner;
+  }
+  if (body.message !== undefined) {
+    out.message = text(body.message, INCIDENT_MESSAGE_MAX).trim();
+    if (!out.message) return { error: "the message cannot be empty" };
+  }
+  if (create && (!out.title || !out.status || !out.components || !out.message)) {
+    return { error: "a new incident needs a title, a status, what is affected and a message" };
+  }
+  return out;
+}
+
+async function handleIncidentWrite(request, env, id, action) {
+  const gate = await requireOwner(request, env, { write: true });
+  if (gate.response) return gate.response;
+  const now = Date.now();
+  const list = await readIncidents(env, now);
+
+  if (action === "delete") {
+    const next = list.filter((i) => i.id !== id);
+    if (next.length === list.length) return json({ error: "not found" }, 404, request);
+    await env.STATS.put("incidents", JSON.stringify(next));
+    return json({ ok: true }, 200, request);
+  }
+
+  const read = await readBody(request);
+  if (read.error) return json({ error: read.error }, read.status, request);
+  const clean = cleanIncident(read.body, { create: !id });
+  if (clean.error) return json({ error: clean.error }, 400, request);
+  const iso = new Date(now).toISOString();
+
+  if (!id) {
+    const incident = {
+      id: randomToken(4),
+      title: clean.title,
+      status: clean.status,
+      impact: clean.impact || "partial",
+      components: clean.components,
+      banner: clean.banner !== false,
+      created: iso,
+      resolved: clean.status === "fixed" ? iso : null,
+      updates: [{ at: iso, status: clean.status, message: clean.message }],
+    };
+    const next = [incident, ...list].sort((a, b) => Date.parse(b.created) - Date.parse(a.created)).slice(0, MAX_INCIDENTS);
+    await env.STATS.put("incidents", JSON.stringify(next));
+    return json({ ok: true, incident: publicIncident(incident) }, 200, request);
+  }
+
+  const incident = list.find((i) => i.id === id);
+  if (!incident) return json({ error: "not found" }, 404, request);
+  if (clean.status !== undefined && clean.message === undefined) return json({ error: "add a message with the new status" }, 400, request);
+  if (clean.message !== undefined) {
+    if ((incident.updates || []).length >= MAX_INCIDENT_UPDATES) return json({ error: "this incident has too many updates" }, 400, request);
+    incident.updates = [...(incident.updates || []), { at: iso, status: clean.status || incident.status, message: clean.message }];
+  }
+  if (clean.title !== undefined) incident.title = clean.title;
+  if (clean.impact !== undefined) incident.impact = clean.impact;
+  if (clean.components !== undefined) incident.components = clean.components;
+  if (clean.banner !== undefined) incident.banner = clean.banner;
+  if (clean.status !== undefined) {
+    incident.status = clean.status;
+    if (clean.status === "fixed") incident.resolved = incident.resolved || iso;
+    else incident.resolved = null;   // reopened
+  }
+  await env.STATS.put("incidents", JSON.stringify(list));
+  return json({ ok: true, incident: publicIncident(incident) }, 200, request);
+}
+
 // ---------- router ----------
 
 export default {
@@ -890,6 +1174,12 @@ export default {
       const newsMatch = path.match(/^\/news\/([0-9a-f]{8})(\/delete)?$/);
       if (newsMatch && request.method === "POST") {
         return await handleNewsWrite(request, env, newsMatch[1], newsMatch[2] ? "delete" : "edit");
+      }
+      if (path === "/status" && request.method === "GET") return await handleStatusGet(request, env);
+      if (path === "/incidents" && request.method === "POST") return await handleIncidentWrite(request, env, null, "write");
+      const incidentMatch = path.match(/^\/incidents\/([0-9a-f]{8})(\/delete)?$/);
+      if (incidentMatch && request.method === "POST") {
+        return await handleIncidentWrite(request, env, incidentMatch[1], incidentMatch[2] ? "delete" : "write");
       }
       if (path === "/maintenance" && request.method === "GET") return await handleMaintenanceGet(request, env);
       if (path === "/admin/maintenance" && request.method === "POST") return await handleMaintenanceSet(request, env);
