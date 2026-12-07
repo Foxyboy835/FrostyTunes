@@ -442,11 +442,63 @@
             header { gap: 0.5rem; }
             .logo-container { font-size: 1.2rem; }
             nav ul { gap: 1rem; font-size: 0.9rem; }
-            nav li:nth-child(-n+3) { display: none; }   /* the in-page links; News and Dashboard stay */
         }
+        /* FROSTY FLURRY HOME */
+        .hx { display: flex; flex-wrap: wrap; align-items: center; gap: 3rem; max-width: 1200px; margin: 0 auto; padding: 4.5rem 8% 3rem; position: relative; z-index: 20; }
+        .hx-copy { flex: 1 1 440px; min-width: 0; }
+        .hx-copy h1 { font-size: clamp(2.5rem, 6vw, 4.2rem); font-weight: 800; line-height: 1.04; letter-spacing: -0.02em; margin: 0.4rem 0 1.2rem; }
+        .hx-copy p { font-size: 1.2rem; color: var(--text-muted); margin-bottom: 2rem; max-width: 560px; }
+        .hx-cta { justify-content: flex-start; align-items: center; }
+        .hx-cta .btn { border-radius: 999px; padding: 0.95rem 1.9rem; font-size: 1rem; }
+        .hx-support { color: var(--text-muted); font-weight: 600; text-decoration: underline; padding: 0.95rem 0.5rem; }
+        .hx-support:hover { color: var(--text-light); }
+        .hx-globe-wrap { flex: 1 1 340px; min-width: 0; display: flex; justify-content: center; }
+        .globe { position: relative; width: 400px; max-width: 100%; aspect-ratio: 1 / 1; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            background: radial-gradient(circle at 32% 28%, rgba(255,255,255,.22), rgba(255,255,255,.04) 38%, rgba(0,136,255,.18) 70%, rgba(0,40,90,.5) 100%);
+            border: 1.5px solid rgba(255,255,255,.22); box-shadow: 0 30px 90px rgba(0,100,255,.28), inset 0 0 60px rgba(120,190,255,.15); }
+        .globe-card { width: 74%; background: rgba(11,17,30,.78); border: 1px solid rgba(255,255,255,.16); border-radius: 22px; padding: 1.4rem; }
+        .globe-live { display: flex; align-items: center; gap: .5rem; font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #7fd1a8; }
+        .globe-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; }
+        .globe-station { font-size: 1.6rem; font-weight: 800; line-height: 1.15; margin: .6rem 0 .2rem; }
+        .globe-sub { color: var(--text-muted); font-size: .92rem; margin-bottom: 1rem; }
+        .globe-bars { display: flex; align-items: flex-end; gap: 5px; height: 44px; }
+        .globe-bars i { flex: 1; border-radius: 3px; background: linear-gradient(180deg, #5cb8ff, #0088ff); height: 40%; animation: eq 1.4s ease-in-out infinite; }
+        .globe-bars i:nth-child(3n) { animation-delay: -.4s; } .globe-bars i:nth-child(3n+1) { animation-delay: -.9s; } .globe-bars i:nth-child(2n) { animation-duration: 1.1s; }
+        @keyframes eq { 0%, 100% { height: 25%; } 50% { height: 95%; } }
+        .card { border-radius: 22px; }
+        .command-card { border-radius: 18px; }
+        .candles { display: flex; gap: 10px; margin: 1rem 0 .8rem; }
+        .candles span { width: 18px; height: 46px; border-radius: 4px; background: #3b3550; }
+        .candles span.lit { background: #8a63c9; box-shadow: 0 0 14px rgba(160,120,230,.55); }
+        .advent-line { font-weight: 700; color: var(--text-light); margin-bottom: 0; }
+        .card code { background: rgba(255,255,255,.08); padding: .08rem .4rem; border-radius: 5px; font-size: .9em; }
+
+        /* First-visit loading screen (switched on by a script, so the page is never blocked without JavaScript) */
+        #ft-load { display: none; position: fixed; inset: 0; z-index: 2000; align-items: center; justify-content: center; flex-direction: column; gap: 1.2rem;
+            background: radial-gradient(900px 500px at 50% 35%, #16336b 0%, rgba(22,51,107,0) 65%), #0b111e; transition: opacity .45s ease; }
+        .ft-loading #ft-load { display: flex; }
+        #ft-load.out { opacity: 0; pointer-events: none; }
+        .ld-globe { position: relative; width: 190px; height: 190px; border-radius: 50%; overflow: hidden; border: 1.5px solid rgba(255,255,255,.25);
+            background: radial-gradient(circle at 32% 28%, rgba(255,255,255,.25), rgba(255,255,255,.04) 40%, rgba(0,136,255,.2) 72%, rgba(0,40,90,.55) 100%);
+            box-shadow: 0 20px 70px rgba(0,100,255,.3), inset 0 0 50px rgba(120,190,255,.18); animation: ld-shake 1.6s ease-in-out infinite; }
+        .ld-globe i { position: absolute; top: 40%; width: 5px; height: 5px; border-radius: 50%; background: #fff; opacity: 0; animation: ld-swirl 1.6s ease-in-out infinite; }
+        .ld-snow { position: absolute; left: 0; right: 0; bottom: 0; height: 38px; background: linear-gradient(180deg,#e8f1fb,#c9dcf2); border-radius: 50% 50% 0 0 / 40% 40%  0 0; }
+        .ld-text { font-weight: 800; font-size: 1.3rem; }
+        @keyframes ld-shake { 0%,100% { transform: rotate(0); } 12% { transform: rotate(-9deg) translateX(-5px); } 26% { transform: rotate(8deg) translateX(5px); } 40% { transform: rotate(-5deg); } 55% { transform: rotate(0); } }
+        @keyframes ld-swirl { 0% { transform: translate(0,0); opacity: 0; } 20% { opacity: 1; } 50% { transform: translate(var(--sx), -55px); } 100% { transform: translate(calc(var(--sx) * -.4), 110px); opacity: .8; } }
+        @media (prefers-reduced-motion: reduce) { .globe-bars i, .ld-globe, .ld-globe i { animation: none; } }
+        @media (max-width: 768px) { .hx { padding: 2.5rem 5% 2rem; gap: 2rem; } }
     </style>
+    <link rel="stylesheet" href="/flurry.css">
+    <script>
+        try { if (!sessionStorage.getItem('ftSeen') && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) document.documentElement.classList.add('ft-loading'); } catch (e) {}
+    </script>
 </head>
 <body>
+    <div id="ft-load" aria-hidden="true">
+        <div class="ld-globe"><i style="left:22%;--sx:30px"></i><i style="left:36%;--sx:-26px;animation-delay:.2s"></i><i style="left:50%;--sx:22px;animation-delay:.4s"></i><i style="left:64%;--sx:-30px;animation-delay:.1s"></i><i style="left:76%;--sx:18px;animation-delay:.5s"></i><i style="left:30%;--sx:-18px;animation-delay:.7s"></i><div class="ld-snow"></div></div>
+        <div class="ld-text">Tuning in...</div>
+    </div>
 
     <!-- NOTICE BANNERS (turn on/off in notice.json): red for problems, yellow for maintenance and heads-ups -->
     <div class="notice-banner" id="notice-red" role="alert" hidden>
@@ -462,37 +514,35 @@
     <canvas id="snowflake-canvas" aria-hidden="true"></canvas>
 
     <!-- HEADER -->
-    <header>
-        <div class="logo-container">
-            <img src="logo.png" alt="Frosty Tunes Logo" class="logo-img" onerror="this.style.display='none'">
-            <span>Frosty Tunes</span>
-        </div>
-        <nav>
-            <ul>
-                <li><a href="#overview">Overview</a></li>
-                <li><a href="#commands">Commands</a></li>
-                <li><a href="#interactive">Interactive</a></li>
-                <li><a href="/faq/">FAQ</a></li>
-                <li><a href="/news/">News</a></li>
-                <li><a href="/dashboard/">Dashboard</a></li>
-            </ul>
-        </nav>
+    <header class="fh">
+        <a class="fh-brand" href="/"><img src="/logo.png" alt="" onerror="this.style.display='none'"><span>Frosty Tunes</span></a>
+        <nav class="fh-nav" aria-label="Main"><ul><li><a href="/" aria-current="page">Home</a></li><li><a href="/faq/">FAQ</a></li><li><a href="/commands/">Commands</a></li><li><a href="/changelog/">Changelog</a></li><li><a href="/status/">Status</a></li><li><a href="/news/">News</a></li><li><a href="/dashboard/">Dashboard</a></li></ul></nav>
+        <a class="fh-add" href="https://discord.com/oauth2/authorize?client_id=1436513934063702018&permissions=36700160&integration_type=0&scope=applications.commands+bot">Add to Discord</a>
     </header>
 
     <!-- HERO SECTION -->
-    <section class="hero" id="overview">
-        <div class="badge">Seasonal Radio Network</div>
-        <h1>Festive Broadcasts For Discord</h1>
-        <p>A dedicated, high-quality holiday radio stream bringing uninterrupted 24/7 festive music straight to your Discord voice channels.</p>
-        <div class="cta-buttons">
-            <a href="https://discord.com/oauth2/authorize?client_id=1436513934063702018&permissions=36700160&integration_type=0&scope=applications.commands+bot" class="btn btn-primary">
-                Add to Discord
-            </a>
-            <a href="https://discord.gg/Gpg2RRKm7b" target="_blank" class="btn btn-secondary">
-                Support Discord
-            </a>
+    <section class="hx" id="overview">
+        <div class="hx-copy">
+            <div class="eyebrow">Seasonal radio network</div>
+            <h1>Festive Broadcasts For Discord</h1>
+            <p>A dedicated, high-quality holiday radio stream bringing uninterrupted 24/7 festive music straight to your Discord voice channels.</p>
+            <div class="cta-buttons hx-cta">
+                <a href="https://discord.com/oauth2/authorize?client_id=1436513934063702018&permissions=36700160&integration_type=0&scope=applications.commands+bot" class="btn btn-primary">Add to Discord</a>
+                <a href="/dashboard/" class="btn btn-secondary">Open dashboard</a>
+                <a href="https://discord.gg/Gpg2RRKm7b" target="_blank" rel="noopener noreferrer" class="hx-support">Support Discord</a>
+            </div>
+            <a class="latest-update" id="latest-update" href="/news/" hidden><span>Latest update:</span> <strong id="latest-title"></strong> <span id="latest-date"></span></a>
         </div>
-        <a class="latest-update" id="latest-update" href="/news/" hidden><span>Latest update:</span> <strong id="latest-title"></strong> <span id="latest-date"></span></a>
+        <div class="hx-globe-wrap">
+            <div class="globe" role="img" aria-label="A snow globe showing the station most listeners are tuned to">
+                <div class="globe-card">
+                    <div class="globe-live"><span class="globe-dot" aria-hidden="true"></span><span id="globe-label">Now tuned</span></div>
+                    <div class="globe-station" id="globe-station">Christmas Radio FM</div>
+                    <div class="globe-sub" id="globe-sub">Holiday radio, 24/7</div>
+                    <div class="globe-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                </div>
+            </div>
+        </div>
     </section>
 
     <!-- STATS DASHBOARD -->
@@ -533,6 +583,22 @@
             </div>
             <ul class="station-list" id="stat-stations" hidden></ul>
             <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.75rem;" id="stats-note">Streaming active across connected communities.</p>
+        </div>
+        <!-- ADVENT CARD -->
+        <div class="card">
+            <h3>Advent</h3>
+            <p style="color: var(--text-muted); font-size: 0.85rem;" id="advent-sub">Four Sundays before Christmas</p>
+            <div class="candles" id="candles" role="img" aria-label="Advent candles"><span></span><span></span><span></span><span></span></div>
+            <p class="advent-line" id="advent-line"></p>
+            <p style="font-size:0.85rem;margin:0.5rem 0 0">Use <code>/advent</code> on a Sunday of Advent for the candle and a verse.</p>
+        </div>
+
+        <!-- SANTA TRACKER CARD -->
+        <div class="card">
+            <h3>Santa Tracker</h3>
+            <p style="color: var(--text-muted); font-size: 0.85rem;">On Christmas Eve</p>
+            <p style="margin-top:1rem">Use <code>/track</code> in December to follow Santa's flight, stop by stop, from your server.</p>
+            <p style="font-size:0.85rem;margin:0.5rem 0 0"><a href="/commands/" style="color:#7cc4ff">All commands &rarr;</a></p>
         </div>
     </section>
 
@@ -611,23 +677,9 @@
     </section>
 
     <!-- FOOTER -->
-    <footer>
+    <footer class="ff">
         <p>&copy; 2026 Frosty Tunes. All rights reserved.</p>
-        <div class="footer-links">
-            <a href="faq/">FAQ</a>
-            <span>&bull;</span>
-            <a href="commands/">Commands</a>
-            <span>&bull;</span>
-            <a href="changelog/">Changelog</a>
-            <span>&bull;</span>
-            <a href="status/">Status</a>
-            <span>&bull;</span>
-            <a href="terms.html">Terms of Service</a>
-            <span>&bull;</span>
-            <a href="privacy.html">Privacy Policy</a>
-            <span>&bull;</span>
-            <a href="https://discord.gg/Gpg2RRKm7b" target="_blank">Support</a>
-        </div>
+        <div class="ff-links"><a href="/" aria-current="page">Home</a><span aria-hidden="true">&bull;</span><a href="/faq/">FAQ</a><span aria-hidden="true">&bull;</span><a href="/commands/">Commands</a><span aria-hidden="true">&bull;</span><a href="/changelog/">Changelog</a><span aria-hidden="true">&bull;</span><a href="/status/">Status</a><span aria-hidden="true">&bull;</span><a href="/terms.html">Terms of Service</a><span aria-hidden="true">&bull;</span><a href="/privacy.html">Privacy Policy</a><span aria-hidden="true">&bull;</span><a href="https://discord.gg/Gpg2RRKm7b" target="_blank" rel="noopener noreferrer">Support</a></div>
     </footer>
 
     <!-- LATEST NEWS LINE (hidden if the news cannot be loaded) -->
@@ -801,6 +853,11 @@
                     list.append(li);
                 });
                 list.hidden = list.children.length === 0;
+                const busiest = (d.stations || []).filter(s => s.servers > 0).sort((a, b) => b.servers - a.servers)[0];
+                if (busiest && busiest.name) {
+                    document.getElementById('globe-station').textContent = busiest.name;
+                    document.getElementById('globe-sub').textContent = 'Most listened to right now';
+                }
 
                 if (age > 2100) {
                     setPill('Offline', 'offline');
@@ -823,6 +880,49 @@
         // The bot reports every 15 minutes: Live up to 20 min old, Delayed up to 35, Offline after that.
         loadStats();
         setInterval(loadStats, 300000);
+
+        // --- 5. FIRST-VISIT LOADING SCREEN: shows for about a second, once per browser session ---
+        (function () {
+            var root = document.documentElement;
+            if (!root.classList.contains('ft-loading')) return;
+            var el = document.getElementById('ft-load'), done = false, started = Date.now();
+            function finish() {
+                if (done) return; done = true;
+                try { sessionStorage.setItem('ftSeen', '1'); } catch (e) {}
+                el.classList.add('out');
+                setTimeout(function () { root.classList.remove('ft-loading'); }, 500);
+            }
+            window.addEventListener('load', function () { setTimeout(finish, Math.max(0, 1100 - (Date.now() - started))); });
+            setTimeout(finish, 2500);
+        })();
+
+        // --- 6. ADVENT CANDLES: the four Sundays before Christmas ---
+        (function () {
+            var NAMES = ['Hope', 'Peace', 'Joy', 'Love'];
+            var now = new Date(), y = now.getFullYear();
+            var today = new Date(y, now.getMonth(), now.getDate());
+            var first = new Date(y, 11, 24);                       // last Sunday strictly before Dec 25
+            while (first.getDay() !== 0) first.setDate(first.getDate() - 1);
+            first.setDate(first.getDate() - 21);                   // first Sunday of Advent
+            var xmas = new Date(y, 11, 25);
+            var spans = document.querySelectorAll('#candles span');
+            var line = document.getElementById('advent-line'), sub = document.getElementById('advent-sub'), box = document.getElementById('candles');
+            if (today >= first && today < xmas) {
+                var week = Math.min(4, Math.floor((today - first) / 604800000) + 1);
+                spans.forEach(function (s, i) { if (i < week) s.className = 'lit'; });
+                sub.textContent = 'Week ' + week + ' of 4';
+                line.textContent = NAMES[week - 1] + ' is this week’s candle.';
+                box.setAttribute('aria-label', week + ' of 4 Advent candles lit');
+            } else if (today < first) {
+                sub.textContent = 'Starts ' + first.toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+                line.textContent = 'The first candle is lit that Sunday.';
+                box.setAttribute('aria-label', 'No Advent candles lit yet');
+            } else {
+                sub.textContent = 'Advent has finished for this year';
+                line.textContent = 'The candles return next year.';
+                box.setAttribute('aria-label', 'Advent is over for this year');
+            }
+        })();
 
         // Notice banners. Edit notice.json to show or hide them:
         //   { "red":    { "active": true, "message": "..." },     <- problems and outages

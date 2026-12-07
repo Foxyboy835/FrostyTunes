@@ -43,11 +43,14 @@
         @media (prefers-reduced-motion: reduce) { .snow { display: none; } }
         [hidden] { display: none !important; }
     </style>
+    <link rel="stylesheet" href="/flurry.css">
 </head>
 <body>
     <div class="snow" id="snow" aria-hidden="true"></div>
-    <header>
-        <a class="logo" href="/"><img src="/logo.png" alt="Frosty Tunes logo"> Frosty Tunes</a>
+    <header class="fh">
+        <a class="fh-brand" href="/"><img src="/logo.png" alt="" onerror="this.style.display='none'"><span>Frosty Tunes</span></a>
+        <nav class="fh-nav" aria-label="Main"><ul><li><a href="/">Home</a></li><li><a href="/faq/">FAQ</a></li><li><a href="/commands/">Commands</a></li><li><a href="/changelog/">Changelog</a></li><li><a href="/status/">Status</a></li><li><a href="/news/">News</a></li><li><a href="/dashboard/">Dashboard</a></li></ul></nav>
+        <a class="fh-add" href="https://discord.com/oauth2/authorize?client_id=1436513934063702018&permissions=36700160&integration_type=0&scope=applications.commands+bot">Add to Discord</a>
     </header>
     <main>
         <div class="box">
