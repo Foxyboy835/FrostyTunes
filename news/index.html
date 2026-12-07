@@ -59,11 +59,13 @@
         footer { text-align: center; color: var(--text-muted); font-size: 0.85rem; padding-bottom: 2rem; }
         footer a { color: var(--text-muted); }
     </style>
+    <link rel="stylesheet" href="/flurry.css">
 </head>
 <body>
-    <header>
-        <a class="logo" href="/"><img src="../logo.png" alt="Frosty Tunes logo"> Frosty Tunes</a>
-        <a class="home" href="/">Home</a>
+    <header class="fh">
+        <a class="fh-brand" href="/"><img src="/logo.png" alt="" onerror="this.style.display='none'"><span>Frosty Tunes</span></a>
+        <nav class="fh-nav" aria-label="Main"><ul><li><a href="/">Home</a></li><li><a href="/faq/">FAQ</a></li><li><a href="/commands/">Commands</a></li><li><a href="/changelog/">Changelog</a></li><li><a href="/status/">Status</a></li><li><a href="/news/" aria-current="page">News</a></li><li><a href="/dashboard/">Dashboard</a></li></ul></nav>
+        <a class="fh-add" href="https://discord.com/oauth2/authorize?client_id=1436513934063702018&permissions=36700160&integration_type=0&scope=applications.commands+bot">Add to Discord</a>
     </header>
 
     <main>
@@ -72,7 +74,10 @@
         <div id="posts" aria-live="polite"><p class="state">Loading…</p></div>
     </main>
 
-    <footer>Questions? Join the <a href="https://discord.gg/Gpg2RRKm7b">support server</a>.</footer>
+    <footer class="ff">
+        <p>&copy; 2026 Frosty Tunes. All rights reserved.</p>
+        <div class="ff-links"><a href="/">Home</a><span aria-hidden="true">&bull;</span><a href="/faq/">FAQ</a><span aria-hidden="true">&bull;</span><a href="/commands/">Commands</a><span aria-hidden="true">&bull;</span><a href="/changelog/">Changelog</a><span aria-hidden="true">&bull;</span><a href="/status/">Status</a><span aria-hidden="true">&bull;</span><a href="/terms.html">Terms of Service</a><span aria-hidden="true">&bull;</span><a href="/privacy.html">Privacy Policy</a><span aria-hidden="true">&bull;</span><a href="https://discord.gg/Gpg2RRKm7b" target="_blank" rel="noopener noreferrer">Support</a></div>
+    </footer>
 
 <script src="/article.js"></script>
 <script>

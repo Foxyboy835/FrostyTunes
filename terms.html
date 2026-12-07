@@ -152,18 +152,15 @@
             color: var(--text-light);
         }
     </style>
+    <link rel="stylesheet" href="/flurry.css">
 </head>
 <body>
 
     <!-- HEADER -->
-    <header>
-        <div class="logo-container">
-            <a href="index.html" style="color: inherit; display: flex; align-items: center; gap: 0.75rem;">
-                <img src="logo.png" alt="Frosty Tunes Logo" class="logo-img" onerror="this.style.display='none'">
-                <span>Frosty Tunes</span>
-            </a>
-        </div>
-        <a href="index.html" style="font-weight: 600; font-size: 0.95rem;">← Back to Home</a>
+    <header class="fh">
+        <a class="fh-brand" href="/"><img src="/logo.png" alt="" onerror="this.style.display='none'"><span>Frosty Tunes</span></a>
+        <nav class="fh-nav" aria-label="Main"><ul><li><a href="/">Home</a></li><li><a href="/faq/">FAQ</a></li><li><a href="/commands/">Commands</a></li><li><a href="/changelog/">Changelog</a></li><li><a href="/status/">Status</a></li><li><a href="/news/">News</a></li><li><a href="/dashboard/">Dashboard</a></li></ul></nav>
+        <a class="fh-add" href="https://discord.com/oauth2/authorize?client_id=1436513934063702018&permissions=36700160&integration_type=0&scope=applications.commands+bot">Add to Discord</a>
     </header>
 
     <!-- POLICY CONTENT -->
@@ -202,19 +199,9 @@
     </div>
 
     <!-- FOOTER -->
-    <footer>
+    <footer class="ff">
         <p>&copy; 2026 Frosty Tunes. All rights reserved.</p>
-        <div class="footer-links">
-            <a href="index.html">Home</a>
-            <span>&bull;</span>
-            <a href="faq/">FAQ</a>
-            <span>&bull;</span>
-            <a href="changelog/">Changelog</a>
-            <span>&bull;</span>
-            <a href="terms.html">Terms of Service</a>
-            <span>&bull;</span>
-            <a href="privacy.html">Privacy Policy</a>
-        </div>
+        <div class="ff-links"><a href="/">Home</a><span aria-hidden="true">&bull;</span><a href="/faq/">FAQ</a><span aria-hidden="true">&bull;</span><a href="/commands/">Commands</a><span aria-hidden="true">&bull;</span><a href="/changelog/">Changelog</a><span aria-hidden="true">&bull;</span><a href="/status/">Status</a><span aria-hidden="true">&bull;</span><a href="/terms.html" aria-current="page">Terms of Service</a><span aria-hidden="true">&bull;</span><a href="/privacy.html">Privacy Policy</a><span aria-hidden="true">&bull;</span><a href="https://discord.gg/Gpg2RRKm7b" target="_blank" rel="noopener noreferrer">Support</a></div>
     </footer>
 
 <script src="/maintenance.js" defer></script>

@@ -1,0 +1,67 @@
+/* Frosty Flurry: shared look for the public pages. Loaded last, so it overrides each page's own styles. */
+:root {
+    --primary-blue: #0088ff;
+    --primary-hover: #0a6fd0;
+    --card-bg: rgba(15, 23, 42, 0.72);
+    --card-border: rgba(255, 255, 255, 0.12);
+    --text-light: #f8fafc;
+    --text-muted: #a7b4c8;
+    --gold: #ffd37a;
+}
+body {
+    background: radial-gradient(1200px 700px at 78% 4%, #16336b 0%, rgba(22, 51, 107, 0) 60%),
+                linear-gradient(180deg, #0b111e 0%, #0d1730 55%, #0b111e 100%);
+    background-attachment: fixed;
+    background-color: #0b111e;
+}
+
+/* Shared header */
+.fh {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px;
+    padding: 18px 5%; border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(11, 17, 30, 0.85); backdrop-filter: blur(12px);
+    position: sticky; top: 0; z-index: 100;
+}
+.fh-brand { display: flex; align-items: center; gap: 12px; color: #f8fafc; font-weight: 800; font-size: 1.35rem; text-decoration: none; }
+.fh-brand:hover { text-decoration: none; }
+.fh-brand img { height: 40px; width: auto; border-radius: 50%; }
+.fh-nav ul { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0; padding: 0; }
+.fh-nav a { display: inline-block; color: #a7b4c8; font-weight: 600; font-size: 1rem; padding: 6px 0; text-decoration: none; border-bottom: 2px solid transparent; }
+.fh-nav a:hover { color: #f8fafc; text-decoration: none; }
+.fh-nav a[aria-current="page"] { color: #fff; border-bottom-color: #0088ff; }
+.fh-add {
+    display: inline-flex; align-items: center; background: #0088ff; color: #fff; font-weight: 700; font-size: 0.98rem;
+    padding: 11px 22px; border-radius: 999px; text-decoration: none; box-shadow: 0 4px 20px rgba(0, 136, 255, 0.3);
+}
+.fh-add:hover { background: #0a6fd0; color: #fff; text-decoration: none; }
+@media (max-width: 760px) {
+    .fh { padding: 14px 5%; position: static; }
+    .fh-nav { order: 3; width: 100%; }
+    .fh-nav ul { gap: 2px 15px; }
+    .fh-nav a { font-size: .92rem; padding: 4px 0; }
+    .fh-brand { font-size: 1.2rem; }
+    .fh-add { padding: 9px 16px; font-size: .9rem; }
+}
+
+/* Shared footer */
+.ff { text-align: center; padding: 2.25rem 1rem; border-top: 1px solid rgba(255, 255, 255, 0.1); color: #a7b4c8; font-size: 0.92rem; background: rgba(11, 17, 30, 0.9); position: relative; z-index: 20; }
+.ff p { margin: 0; color: #a7b4c8; font-size: 0.92rem; }
+.ff-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.5rem 1.3rem; margin-top: 0.8rem; }
+.ff-links a { color: #a7b4c8; text-decoration: none; }
+.ff-links a:hover { color: #f8fafc; text-decoration: underline; }
+.ff-links a[aria-current="page"] { color: #f8fafc; }
+
+/* Headings, cards and buttons on the simple pages */
+.eyebrow { font-size: 0.85rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #ffd37a; margin-bottom: 0.4rem; }
+main h1 { font-size: clamp(2.1rem, 5vw, 3.2rem); font-weight: 800; letter-spacing: -0.02em; line-height: 1.08; }
+.panel { background: rgba(15, 23, 42, 0.72); border-radius: 24px; padding: 2.25rem; }
+.btn, .btn-primary, .btn-secondary { border-radius: 999px; }
+.btn.ghost { border-radius: 999px; }
+details { border-radius: 16px; padding: 0.1rem 1.2rem; }
+summary { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 1rem; font-size: 1.08rem; min-height: 48px; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; color: #0088ff; font-size: 1.6rem; line-height: 1; font-weight: 600; }
+details[open] summary::after { content: "\2212"; }
+.cmds th { color: #ffd37a; }
+.post, .policy-container { border-radius: 20px; }
+@media (max-width: 640px) { .panel { padding: 1.4rem; border-radius: 20px; } }
