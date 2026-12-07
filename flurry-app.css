@@ -1,0 +1,61 @@
+/* Frosty Flurry look for the logged-in pages (dashboard and housekeeping). Loaded last. Styling only: no markup or script changes. */
+:root { --gold: #ffd37a; --card-bg: rgba(15, 23, 42, 0.74); }
+body {
+    background: radial-gradient(1200px 700px at 78% 4%, #16336b 0%, rgba(22, 51, 107, 0) 60%),
+                linear-gradient(180deg, #0b111e 0%, #0d1730 55%, #0b111e 100%);
+    background-attachment: fixed;
+    background-color: #0b111e;
+}
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+    outline: 2px solid #7cc4ff; outline-offset: 3px;
+}
+
+/* Header */
+header { padding: 18px 5%; gap: 12px 20px; flex-wrap: wrap; }
+.logo { font-size: 1.35rem; gap: 12px; }
+.logo img { width: 40px; height: 40px; border-radius: 50%; }
+
+/* Page titles */
+main h1 { font-size: clamp(2rem, 4.5vw, 2.8rem); font-weight: 800; letter-spacing: -0.02em; line-height: 1.08; }
+.sub { font-size: 1.05rem; color: #b6c2d6; }
+
+/* Cards */
+.card { border-radius: 20px; padding: 1.5rem; backdrop-filter: blur(8px); }
+.srv { border-radius: 16px; }
+.stat .label { color: var(--gold); font-weight: 700; letter-spacing: 0.12em; }
+.stat .value { font-size: 2rem; font-weight: 800; }
+
+/* Buttons */
+.btn { border-radius: 999px; padding: 0.7rem 1.5rem; min-height: 44px; }
+.btn.ghost, .btn.danger { border-radius: 999px; padding: 0.5rem 1.1rem; font-weight: 600; border-color: rgba(255, 255, 255, 0.35); }
+.btn.danger { border-color: var(--accent-red); }
+.btn.sm { min-height: 36px; }
+.btn.ghost { min-height: 40px; }
+
+/* Side tabs become pills */
+.side { border-radius: 22px; padding: 0.7rem; }
+.tab { border-radius: 999px; min-height: 44px; padding: 0.6rem 1rem; }
+.tab[aria-selected=true] { background: #0088ff; box-shadow: 0 4px 16px rgba(0, 136, 255, 0.3); }
+.view h2.page { font-size: 1.6rem; font-weight: 800; }
+
+/* Fields */
+input[type=text], input[type=search], input[type=datetime-local], select, textarea, .searchbox { border-radius: 12px; min-height: 44px; border-color: rgba(255, 255, 255, 0.28); }
+textarea { min-height: 120px; }
+select { max-width: 100%; }
+
+/* Tables and small pieces */
+th { color: var(--gold); letter-spacing: 0.1em; font-weight: 700; }
+.session, .pill, .chip { border-radius: 999px; }
+.switch .track { background: rgba(255, 255, 255, 0.22); }
+.banner { border-radius: 16px; }
+.preview { border-radius: 14px; }
+
+@media (max-width: 760px) {
+    header { padding: 14px 5%; }
+    .side { border-radius: 20px; }
+}
+
+/* Housekeeping top bar: let the buttons wrap on narrow screens instead of running off the page */
+.tools { flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem 0.6rem; }
+.session { white-space: nowrap; }
+@media (max-width: 600px) { .tools { justify-content: flex-start; } }
