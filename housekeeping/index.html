@@ -522,7 +522,7 @@
                 "Stations allowed: " + (s.stations.length - blocked.length) + " of " + s.stations.length + (blocked.length ? " (off: " + blocked.map(function (k) { return names[k] || k; }).join(", ") + ")" : ""),
                 "/advent: " + adv,
                 "Station locked: " + (g.station_lock ? "yes" : "no"),
-                "Fresh voice connection every 6 hours: " + (g.nightly_refresh === false ? "off" : "on")
+                "Nightly refresh: " + (g.nightly_refresh === false ? "off" : "on")
             ].forEach(function (t) { list.appendChild(el("li", null, t)); });
             card.appendChild(list);
             var act = el("div", "srv-acts");

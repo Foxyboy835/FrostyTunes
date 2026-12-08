@@ -192,7 +192,7 @@
                             <li><em>Stations you allow</em>: untick a station to take it away from the server. People who ask for it are told the moderators turned it off.</li>
                             <li><em>The /advent command</em>: only the person who uses it sees the candle, everyone in the channel sees it, or it is turned off.</li>
                             <li><em>Lock the station</em>: only people with Manage Server can change the station with <code>/tune</code>. The temporary fallback audio still plays if a station has a problem.</li>
-                            <li><em>Fresh voice connection every 6 hours</em>: at 3 AM, 9 AM, 3 PM and 9 PM Toronto time Frosty Tunes leaves and rejoins voice to keep audio healthy. Turn it off for a server if you would rather it did not.</li>
+                            <li><em>Nightly refresh</em>: around 3:00 AM Toronto time Frosty Tunes leaves and rejoins voice to keep audio healthy. Turn it off for a server if you would rather it did not.</li>
                         </ul>
                     </div>
                     <div class="card">
@@ -626,7 +626,7 @@
         });
         cprow.appendChild(copyBtn); cprow.appendChild(pasteBtn); cprow.appendChild(resetBtn);
         cp.appendChild(cprow);
-        cp.appendChild(el("p", "small", "Defaults: full volume, every station allowed, /advent private to the person who uses it, station not locked, fresh voice connection every 6 hours on."));
+        cp.appendChild(el("p", "small", "Defaults: full volume, every station allowed, /advent private to the person who uses it, station not locked, nightly refresh on."));
         cp.appendChild(cpMsg);
         wrap.appendChild(cp);
 
@@ -654,8 +654,8 @@
         }
         addSwitch("station_lock", false, "Lock the station",
             "Only people with Manage Server can change the station. If the stream ever fails, the temporary fallback still plays, then it goes back to your station.");
-        addSwitch("nightly_refresh", true, "Fresh voice connection every 6 hours",
-            "At 3 AM, 9 AM, 3 PM and 9 PM Toronto time, Frosty Tunes briefly leaves and rejoins (a few seconds of quiet) to keep the audio healthy. Turn this off if you would rather it not.");
+        addSwitch("nightly_refresh", true, "Nightly refresh",
+            "Around 3:00 AM Toronto time, Frosty Tunes briefly leaves and rejoins (a few seconds of quiet) to keep the audio healthy. Turn this off if you would rather it not.");
         switches.appendChild(swMsg);
         sw.appendChild(switches);
         wrap.appendChild(sw);
