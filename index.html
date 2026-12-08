@@ -356,9 +356,12 @@
         .status-pill.live { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
         .status-pill.delayed { background: rgba(234, 179, 8, 0.18); color: #facc15; }
         .status-pill.offline { background: rgba(239, 68, 68, 0.18); color: #f87171; }
-        .stat-row { display: flex; text-align: center; }
+        .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: .5rem; text-align: center; }
+        .stat-row .time-box { min-width: 0; margin: 0; padding: .7rem .25rem; }
+        .stat-row .time-number { white-space: nowrap; }
+        .stat-row .time-label { font-size: .7rem; letter-spacing: .02em; }
         .stat-row[hidden], .station-list[hidden] { display: none; }
-        .stat-row .time-number { font-size: 1.4rem; }
+        .stat-row .time-number { font-size: clamp(1.05rem, 2.2vw, 1.4rem); }
         .station-list {
             list-style: none;
             margin-top: 1rem;
@@ -481,12 +484,25 @@
         .ld-globe { position: relative; width: 190px; height: 190px; border-radius: 50%; overflow: hidden; border: 1.5px solid rgba(255,255,255,.25);
             background: radial-gradient(circle at 32% 28%, rgba(255,255,255,.25), rgba(255,255,255,.04) 40%, rgba(0,136,255,.2) 72%, rgba(0,40,90,.55) 100%);
             box-shadow: 0 20px 70px rgba(0,100,255,.3), inset 0 0 50px rgba(120,190,255,.18); animation: ld-shake 1.6s ease-in-out infinite; }
-        .ld-globe i { position: absolute; top: 40%; width: 5px; height: 5px; border-radius: 50%; background: #fff; opacity: 0; animation: ld-swirl 1.6s ease-in-out infinite; }
+        .ld-globe i { z-index: 1; position: absolute; top: 40%; width: 5px; height: 5px; border-radius: 50%; background: #fff; opacity: 0; animation: ld-swirl 1.6s ease-in-out infinite; }
         .ld-snow { position: absolute; left: 0; right: 0; bottom: 0; height: 38px; background: linear-gradient(180deg,#e8f1fb,#c9dcf2); border-radius: 50% 50% 0 0 / 40% 40%  0 0; }
+        .ld-hat { position: absolute; left: 50%; bottom: 20px; width: 92px; height: 92px; margin-left: -46px; transform-origin: 50% 90%; animation: ld-hat 1.6s ease-in-out infinite; filter: drop-shadow(0 4px 6px rgba(0,0,0,.35)); }
         .ld-text { font-weight: 800; font-size: 1.3rem; }
+        @keyframes ld-hat { 0%,100% { transform: translateY(0) rotate(0); } 14% { transform: translate(8px,-26px) rotate(14deg); } 30% { transform: translate(-8px,-34px) rotate(-12deg); } 46% { transform: translate(4px,-10px) rotate(6deg); } 62% { transform: translateY(0) rotate(-3deg); } 78% { transform: translateY(0) rotate(0); } }
         @keyframes ld-shake { 0%,100% { transform: rotate(0); } 12% { transform: rotate(-9deg) translateX(-5px); } 26% { transform: rotate(8deg) translateX(5px); } 40% { transform: rotate(-5deg); } 55% { transform: rotate(0); } }
         @keyframes ld-swirl { 0% { transform: translate(0,0); opacity: 0; } 20% { opacity: 1; } 50% { transform: translate(var(--sx), -55px); } 100% { transform: translate(calc(var(--sx) * -.4), 110px); opacity: .8; } }
-        @media (prefers-reduced-motion: reduce) { .globe-bars i, .ld-globe, .ld-globe i { animation: none; } }
+        /* Music button (click to start, never autoplays) and its snow burst */
+        #snow-burst { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 40; }
+        #music-btn { position: fixed; left: 18px; bottom: 18px; z-index: 50; display: flex; align-items: center; gap: .6rem; min-height: 48px; padding: .7rem 1.15rem; border-radius: 999px; cursor: pointer;
+            font: 700 .95rem/1 inherit; font-family: inherit; color: #f8fafc; background: #0f172a; border: 1.5px solid rgba(255,255,255,.35); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+        #music-btn:hover { border-color: rgba(255,255,255,.6); }
+        #music-btn:focus-visible { outline: 3px solid #5cb8ff; outline-offset: 3px; }
+        #music-btn[aria-pressed="true"] { background: #0a4fa8; border-color: #8cc8ff; }
+        #music-btn svg { flex: none; }
+        .ff-credit { margin-top: .6rem !important; font-size: .8rem !important; opacity: .85; }
+        .ff-credit a { color: inherit; }
+        @media (max-width: 480px) { #music-btn { left: 12px; bottom: 12px; padding: .6rem .95rem; } }
+        @media (prefers-reduced-motion: reduce) { .globe-bars i, .ld-globe, .ld-globe i, .ld-hat { animation: none; } #snow-burst { display: none; } }
         @media (max-width: 768px) { .hx { padding: 2.5rem 5% 2rem; gap: 2rem; } }
     </style>
     <link rel="stylesheet" href="/flurry.css">
@@ -496,7 +512,7 @@
 </head>
 <body>
     <div id="ft-load" aria-hidden="true">
-        <div class="ld-globe"><i style="left:22%;--sx:30px"></i><i style="left:36%;--sx:-26px;animation-delay:.2s"></i><i style="left:50%;--sx:22px;animation-delay:.4s"></i><i style="left:64%;--sx:-30px;animation-delay:.1s"></i><i style="left:76%;--sx:18px;animation-delay:.5s"></i><i style="left:30%;--sx:-18px;animation-delay:.7s"></i><div class="ld-snow"></div></div>
+        <div class="ld-globe"><i style="left:22%;--sx:30px"></i><i style="left:36%;--sx:-26px;animation-delay:.2s"></i><i style="left:50%;--sx:22px;animation-delay:.4s"></i><i style="left:64%;--sx:-30px;animation-delay:.1s"></i><i style="left:76%;--sx:18px;animation-delay:.5s"></i><i style="left:30%;--sx:-18px;animation-delay:.7s"></i><img class="ld-hat" src="/logo.png" alt="" width="92" height="92"><div class="ld-snow"></div></div>
         <div class="ld-text">Tuning in...</div>
     </div>
 
@@ -676,9 +692,13 @@
         </div>
     </section>
 
+    <canvas id="snow-burst" aria-hidden="true"></canvas>
+    <button type="button" id="music-btn" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><span id="music-label">Music off</span></button>
+
     <!-- FOOTER -->
     <footer class="ff">
         <p>&copy; 2026 Frosty Tunes. All rights reserved.</p>
+        <p class="ff-credit">Music: &ldquo;Wish Background&rdquo; by Kevin MacLeod (<a href="https://incompetech.com" target="_blank" rel="noopener noreferrer">incompetech.com</a>), licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
         <div class="ff-links"><a href="/" aria-current="page">Home</a><span aria-hidden="true">&bull;</span><a href="/faq/">FAQ</a><span aria-hidden="true">&bull;</span><a href="/commands/">Commands</a><span aria-hidden="true">&bull;</span><a href="/changelog/">Changelog</a><span aria-hidden="true">&bull;</span><a href="/status/">Status</a><span aria-hidden="true">&bull;</span><a href="/terms.html">Terms of Service</a><span aria-hidden="true">&bull;</span><a href="/privacy.html">Privacy Policy</a><span aria-hidden="true">&bull;</span><a href="https://discord.gg/Gpg2RRKm7b" target="_blank" rel="noopener noreferrer">Support</a></div>
     </footer>
 
@@ -752,6 +772,34 @@
         } else {
             drawSnow();
         }
+
+        // --- 7. MUSIC TOGGLE: starts only when clicked; a short flurry of snow pops in ---
+        (function () {
+            var btn = document.getElementById('music-btn'), label = document.getElementById('music-label');
+            var bc = document.getElementById('snow-burst'), bx = bc.getContext('2d');
+            var audio = null, on = false, run = 0;
+            function burst() {
+                if (reduceMotion) return;
+                var my = ++run, w = bc.width = innerWidth, h = bc.height = innerHeight, t0 = performance.now(), DUR = 4200;
+                var f = Array.from({ length: 170 }, function () { return { x: Math.random() * w, y: -20 - Math.random() * h * 0.7, r: Math.random() * 3 + 1.2, v: 3 + Math.random() * 4.5, ph: Math.random() * 6.28, a: 0.55 + Math.random() * 0.45 }; });
+                (function frame(now) {
+                    if (my !== run) { bx.clearRect(0, 0, w, h); return; }
+                    var e = now - t0; bx.clearRect(0, 0, w, h);
+                    if (e > DUR) return;
+                    var fade = e > DUR - 900 ? (DUR - e) / 900 : 1;
+                    f.forEach(function (p) { p.y += p.v; p.x += Math.sin(p.y / 28 + p.ph) * 1.4; bx.globalAlpha = p.a * fade; bx.fillStyle = '#fff'; bx.beginPath(); bx.arc(p.x, p.y, p.r, 0, 6.2832); bx.fill(); });
+                    requestAnimationFrame(frame);
+                })(t0);
+            }
+            function setState(v) { on = v; btn.setAttribute('aria-pressed', v ? 'true' : 'false'); label.textContent = v ? 'Music on' : 'Music off'; }
+            btn.addEventListener('click', function () {
+                if (on) { if (audio) audio.pause(); setState(false); return; }
+                if (!audio) { audio = new Audio('/Wish-background-by-Kevin-Macleod.mp3'); audio.loop = true; audio.volume = 0.35; audio.preload = 'none'; }
+                var p = audio.play();
+                setState(true); burst();
+                if (p && p.catch) p.catch(function () { setState(false); label.textContent = 'Music unavailable'; setTimeout(function () { if (!on) label.textContent = 'Music off'; }, 2500); });
+            });
+        })();
 
         // --- 2. LIVE CHRISTMAS COUNTDOWN ---
         function updateCountdown() {
