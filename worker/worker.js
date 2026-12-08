@@ -204,6 +204,8 @@ async function handleStats(request, env) {
 
 // ---------- private bot status ----------
 
+const ADVENT_MODES = ["private", "public", "off"];
+
 function sanitizeStatus(body) {
   if (!body || typeof body !== "object") return null;
 
@@ -230,6 +232,11 @@ function sanitizeStatus(body) {
       fallback: Boolean(g.fallback),
       nightly_refresh: g.nightly_refresh !== false,   // on unless the server turned it off
       station_lock: g.station_lock === true,
+      volume: Number.isInteger(g.volume) ? Math.max(5, Math.min(100, g.volume)) : 100,
+      blocked_stations: (Array.isArray(g.blocked_stations) ? g.blocked_stations : [])
+        .slice(0, MAX_STATIONS)
+        .filter((k) => typeof k === "string" && k.length > 0 && k.length <= 100),
+      advent_mode: ADVENT_MODES.includes(g.advent_mode) ? g.advent_mode : "private",
       listeners: count(g.listeners, 100000),   // a number only, never names
     }));
 
@@ -464,7 +471,15 @@ async function handleMe(request, env) {
           return {
             ...g,
             pending: queue[g.id] ? queue[g.id].station : null,
-            pending_settings: waiting ? { nightly_refresh: waiting.nightly_refresh, station_lock: waiting.station_lock } : null,
+            pending_settings: waiting
+              ? {
+                  nightly_refresh: waiting.nightly_refresh,
+                  station_lock: waiting.station_lock,
+                  volume: waiting.volume,
+                  allowed_stations: waiting.allowed_stations,
+                  advent_mode: waiting.advent_mode,
+                }
+              : null,
           };
         })
     : [];
@@ -545,6 +560,22 @@ async function handleSetSettings(request, env, guildId) {
   const change = {};
   if (typeof body.nightly_refresh === "boolean") change.nightly_refresh = body.nightly_refresh;
   if (typeof body.station_lock === "boolean") change.station_lock = body.station_lock;
+  if (body.volume !== undefined) {
+    if (!Number.isInteger(body.volume) || body.volume < 5 || body.volume > 100) return json({ error: "volume must be 5 to 100" }, 400, request);
+    change.volume = body.volume;
+  }
+  if (body.allowed_stations !== undefined) {
+    const known = new Set(status.stations.map((s) => s.key));
+    const list = Array.isArray(body.allowed_stations) ? [...new Set(body.allowed_stations)] : null;
+    if (!list || list.length === 0 || !list.every((k) => typeof k === "string" && known.has(k))) {
+      return json({ error: "pick at least one station" }, 400, request);
+    }
+    change.allowed_stations = list;
+  }
+  if (body.advent_mode !== undefined) {
+    if (!ADVENT_MODES.includes(body.advent_mode)) return json({ error: "unknown advent option" }, 400, request);
+    change.advent_mode = body.advent_mode;
+  }
   if (Object.keys(change).length === 0) return json({ error: "nothing to change" }, 400, request);
 
   const now = Date.now();
@@ -561,6 +592,9 @@ async function handleSetSettings(request, env, guildId) {
     guild_id: guildId,
     ...(typeof waiting.nightly_refresh === "boolean" ? { nightly_refresh: waiting.nightly_refresh } : {}),
     ...(typeof waiting.station_lock === "boolean" ? { station_lock: waiting.station_lock } : {}),
+    ...(Number.isInteger(waiting.volume) ? { volume: waiting.volume } : {}),
+    ...(Array.isArray(waiting.allowed_stations) ? { allowed_stations: waiting.allowed_stations } : {}),
+    ...(ADVENT_MODES.includes(waiting.advent_mode) ? { advent_mode: waiting.advent_mode } : {}),
     ...change,   // two quick switches become one command; the newest value of each wins
     by: session.data.id,
     at: new Date(now).toISOString(),

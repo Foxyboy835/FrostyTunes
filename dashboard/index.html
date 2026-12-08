@@ -163,7 +163,8 @@
                         <p class="small" style="margin-top:0.4rem">You need the <em>Manage Server</em> permission, and Frosty Tunes has to be in the server. If you just added the bot, give it a few minutes, then refresh.</p>
                         <p style="margin-top:0.8rem"><a class="btn" href="https://discord.com/oauth2/authorize?client_id=1436513934063702018&amp;permissions=36700160&amp;integration_type=0&amp;scope=applications.commands+bot" target="_blank" rel="noopener noreferrer">Add Frosty Tunes to a server</a></p>
                     </div>
-                    <div id="guilds"></div>
+                    <div id="guilds" class="dx-list"></div>
+                    <div id="detail" hidden></div>
                     <p class="small" id="age" hidden></p>
                 </section>
 
@@ -184,10 +185,14 @@
                         </ol>
                     </div>
                     <div class="card">
-                        <strong>The two switches on each server</strong>
+                        <strong>What you can change for each server</strong>
+                        <p class="small" style="margin-top:0.4rem">Click a server in <em>My servers</em> to open its settings.</p>
                         <ul class="steps small" style="list-style:disc;padding-left:1.2rem;margin-top:0.4rem">
+                            <li><em>Volume</em>: how loud Frosty Tunes plays in the server (5% to 100%).</li>
+                            <li><em>Stations you allow</em>: untick a station to take it away from the server. People who ask for it are told the moderators turned it off.</li>
+                            <li><em>The /advent command</em>: only the person who uses it sees the candle, everyone in the channel sees it, or it is turned off.</li>
                             <li><em>Lock the station</em>: only people with Manage Server can change the station with <code>/tune</code>. The temporary fallback audio still plays if a station has a problem.</li>
-                            <li><em>Nightly refresh</em>: around 3:00 AM Toronto time Frosty Tunes leaves and rejoins voice to keep audio healthy. Turn it off for a server if you would rather it did not.</li>
+                            <li><em>Fresh voice connection every 6 hours</em>: at 3 AM, 9 AM, 3 PM and 9 PM Toronto time Frosty Tunes leaves and rejoins voice to keep audio healthy. Turn it off for a server if you would rather it did not.</li>
                         </ul>
                     </div>
                     <div class="card">
@@ -307,54 +312,141 @@
         return key;
     }
 
-    function renderGuild(g) {
-        var card = el("div", "card");
-        var row = el("div", "guild");
+    // ----- server list (compact) and one server's settings -----
+    var selectedId = null;
+    var dirty = false;
+    var flashMsg = null;   // a "Saved" line to show again after the panel is redrawn
+    var clip = null;       // copied settings: { from: "Server name", settings: {...} }
+    try { clip = JSON.parse(localStorage.getItem("ft_dash_clip") || "null"); } catch (e) { clip = null; }
+    function saveClip() { try { localStorage.setItem("ft_dash_clip", JSON.stringify(clip)); } catch (e) { /* storage blocked: it stays for this visit */ } }
 
+    function guildIcon(g) {
         if (g.icon) {
             var img = document.createElement("img");
             img.src = "https://cdn.discordapp.com/icons/" + encodeURIComponent(g.id) + "/" + encodeURIComponent(g.icon) + ".png?size=64";
             img.alt = "";
-            row.appendChild(img);
-        } else {
-            row.appendChild(el("div", "ph", (g.name || "?").charAt(0).toUpperCase()));
+            return img;
         }
-
-        var info = el("div", "info");
-        info.appendChild(el("div", "name", g.name));
-        var meta = el("div", "meta");
-        var dot = el("span", "dot " + (g.playing ? "on" : ""));
-        meta.appendChild(dot);
+        return el("div", "ph", (g.name || "?").charAt(0).toUpperCase());
+    }
+    function statusLine(g) {
         var line;
         if (g.channel) line = (g.playing ? "Playing in " : "In ") + g.channel;
         else line = "Not in a voice channel (use /play)";
-        meta.appendChild(document.createTextNode(line + " · " + stationName(g.station)));
+        return line + " · " + stationName(g.station);
+    }
+    // What the page should show for a setting: a change still waiting for the bot counts as already made.
+    function pendingOr(g, field, fallback) {
+        if (g.pending_settings && g.pending_settings[field] !== undefined && g.pending_settings[field] !== null) return g.pending_settings[field];
+        return g[field] === undefined ? fallback : g[field];
+    }
+    function allowedKeys(g) {
+        var pend = g.pending_settings && g.pending_settings.allowed_stations;
+        if (Array.isArray(pend)) return pend;
+        var blocked = g.blocked_stations || [];
+        return me.stations.map(function (s) { return s.key; }).filter(function (k) { return blocked.indexOf(k) < 0; });
+    }
+
+    function renderRow(g) {
+        var row = el("button", "dx-row");
+        row.type = "button";
+        row.appendChild(guildIcon(g));
+        var info = el("div", "info");
+        info.appendChild(el("div", "name", g.name));
+        var meta = el("div", "meta");
+        meta.appendChild(el("span", "dot " + (g.playing ? "on" : "")));
+        meta.appendChild(document.createTextNode(statusLine(g)));
         info.appendChild(meta);
         row.appendChild(info);
-        card.appendChild(row);
+        row.appendChild(el("span", "dx-go", "Manage ›"));
+        row.setAttribute("aria-label", "Manage " + g.name);
+        row.addEventListener("click", function () { selectedId = g.id; dirty = false; render(); window.scrollTo(0, 0); });
+        return row;
+    }
 
-        var controls = el("div", "controls");
+    // Sends a settings change; every control on the panel waits a few seconds afterwards (the server allows one change per 5 seconds).
+    function saveSettings(g, body, msg, panel, onOk, onFail) {
+        var controls = panel.querySelectorAll("input, button.save, select");
+        Array.prototype.forEach.call(controls, function (c) { c.disabled = true; });
+        msg.className = "msg";
+        msg.textContent = "Sending…";
+        api("/guild/" + encodeURIComponent(g.id) + "/settings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        }).then(function (r) {
+            return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+        }).then(function (res) {
+            if (res.ok) {
+                msg.className = "msg ok";
+                msg.textContent = "Saved. Frosty Tunes applies it within about 30 seconds.";
+                g.pending_settings = Object.assign({}, g.pending_settings || {}, body);
+                dirty = false;
+                setExpiry(3600);
+                if (onOk) onOk();
+                setTimeout(function () { if (!dirty) load(); }, 40000);
+            } else {
+                msg.className = "msg bad";
+                msg.textContent = res.data && res.data.error ? "Not changed: " + res.data.error : "Not changed.";
+                if (onFail) onFail();
+            }
+        }).catch(function () {
+            msg.className = "msg bad";
+            msg.textContent = "Could not reach the server. Try again.";
+            if (onFail) onFail();
+        }).then(function () {
+            setTimeout(function () { Array.prototype.forEach.call(controls, function (c) { c.disabled = false; }); }, 5000);
+        });
+    }
+
+    function section(title, help) {
+        var box = el("div", "card dx-sec");
+        box.appendChild(el("h3", "dx-h", title));
+        if (help) box.appendChild(el("p", "small", help));
+        return box;
+    }
+
+    function renderDetail(g) {
+        var wrap = el("div", "dx-detail");
+        var back = el("button", "btn ghost dx-back", "‹ All servers");
+        back.type = "button";
+        back.addEventListener("click", function () { selectedId = null; dirty = false; render(); });
+        wrap.appendChild(back);
+
+        var head = el("div", "card guild");
+        head.appendChild(guildIcon(g));
+        var info = el("div", "info");
+        info.appendChild(el("div", "name", g.name));
+        var meta = el("div", "meta");
+        meta.appendChild(el("span", "dot " + (g.playing ? "on" : "")));
+        meta.appendChild(document.createTextNode(statusLine(g)));
+        info.appendChild(meta);
+        head.appendChild(info);
+        wrap.appendChild(head);
+
+        var panel = wrap;   // controls to pause while a save is in flight
+
+        // --- station ---
+        var st = section("Station", "Pick what this server plays. It switches within about 30 seconds.");
+        var allowed = allowedKeys(g);
         var select = document.createElement("select");
         select.setAttribute("aria-label", "Station for " + g.name);
-        me.stations.forEach(function (s) {
+        var current = g.pending || g.station;
+        me.stations.filter(function (s) { return allowed.indexOf(s.key) >= 0; }).forEach(function (s) {
             var o = document.createElement("option");
             o.value = s.key;
             o.textContent = s.name + (s.genre ? " — " + s.genre : "");
-            if (s.key === (g.pending || g.station)) o.selected = true;
+            if (s.key === current) o.selected = true;
             select.appendChild(o);
         });
-        var button = el("button", "btn", "Apply");
-        button.type = "button";
-        var message = el("div", "msg");
-        if (g.pending) {
-            message.className = "msg warn";
-            message.textContent = "Change to " + stationName(g.pending) + " is on its way…";
-        }
-
-        button.addEventListener("click", function () {
-            button.disabled = true;
-            message.className = "msg";
-            message.textContent = "Sending…";
+        var applyBtn = el("button", "btn save", "Apply");
+        applyBtn.type = "button";
+        var stMsg = el("div", "msg");
+        if (g.pending) { stMsg.className = "msg warn"; stMsg.textContent = "Change to " + stationName(g.pending) + " is on its way…"; }
+        applyBtn.addEventListener("click", function () {
+            applyBtn.disabled = true;
+            stMsg.className = "msg";
+            stMsg.textContent = "Sending…";
             api("/guild/" + encodeURIComponent(g.id) + "/station", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -363,37 +455,190 @@
                 return r.json().then(function (data) { return { ok: r.ok, data: data }; });
             }).then(function (res) {
                 if (res.ok) {
-                    message.className = "msg ok";
-                    message.textContent = "Sent. Frosty Tunes will switch within about 30 seconds.";
-                    setExpiry(3600);   // saving starts a fresh hour on the server
-                    setTimeout(load, 40000);
+                    stMsg.className = "msg ok";
+                    stMsg.textContent = "Sent. Frosty Tunes will switch within about 30 seconds.";
+                    setExpiry(3600);
+                    setTimeout(function () { if (!dirty) load(); }, 40000);
                 } else {
-                    message.className = "msg bad";
-                    message.textContent = res.data && res.data.error ? "Not changed: " + res.data.error : "Not changed.";
+                    stMsg.className = "msg bad";
+                    stMsg.textContent = res.data && res.data.error ? "Not changed: " + res.data.error : "Not changed.";
                 }
             }).catch(function () {
-                message.className = "msg bad";
-                message.textContent = "Could not reach the server. Try again.";
+                stMsg.className = "msg bad";
+                stMsg.textContent = "Could not reach the server. Try again.";
             }).then(function () {
-                setTimeout(function () { button.disabled = false; }, 5000);
+                setTimeout(function () { applyBtn.disabled = false; }, 5000);
             });
         });
+        var crow = el("div", "controls");
+        crow.appendChild(select); crow.appendChild(applyBtn); crow.appendChild(stMsg);
+        st.appendChild(crow);
+        wrap.appendChild(st);
 
-        controls.appendChild(select);
-        controls.appendChild(button);
-        controls.appendChild(message);
-        card.appendChild(controls);
+        // --- volume ---
+        var vol = section("Volume", "How loud Frosty Tunes plays in this server. Listeners can still turn the bot down for themselves in Discord.");
+        var vrow = el("div", "dx-vol");
+        var range = document.createElement("input");
+        range.type = "range"; range.min = "5"; range.max = "100"; range.step = "5";
+        range.value = String(pendingOr(g, "volume", 100));
+        range.setAttribute("aria-label", "Volume for " + g.name);
+        var vlabel = el("strong", "dx-volnum", range.value + "%");
+        var vsave = el("button", "btn save", "Save volume");
+        vsave.type = "button";
+        var vMsg = el("div", "msg");
+        range.addEventListener("input", function () { vlabel.textContent = range.value + "%"; dirty = true; });
+        vsave.addEventListener("click", function () { saveSettings(g, { volume: parseInt(range.value, 10) }, vMsg, panel); });
+        vrow.appendChild(range); vrow.appendChild(vlabel); vrow.appendChild(vsave);
+        vol.appendChild(vrow); vol.appendChild(vMsg);
+        wrap.appendChild(vol);
 
-        // Two per-server switches. A change waiting for the bot is shown as already switched.
-        var switches = el("div", "switches");
-        var switchMessage = el("div", "msg");
+        // --- allowed stations ---
+        var al = section("Stations you allow", "Untick a station to take it away from this server. It disappears from /tune, and anyone who asks for it is told to talk to the moderators. If the server is playing a station you switch off, it moves to the first one that is still on.");
+        var grid = el("div", "dx-checks");
+        var boxes = [];
+        me.stations.forEach(function (s) {
+            var lab = el("label", "dx-check");
+            var cb = document.createElement("input");
+            cb.type = "checkbox"; cb.value = s.key; cb.checked = allowed.indexOf(s.key) >= 0;
+            boxes.push(cb);
+            lab.appendChild(cb);
+            var t = el("span", "stext");
+            t.appendChild(el("strong", null, s.name));
+            if (s.genre) t.appendChild(el("span", "small", s.genre));
+            lab.appendChild(t);
+            grid.appendChild(lab);
+        });
+        var asave = el("button", "btn save", "Save stations");
+        asave.type = "button";
+        var aMsg = el("div", "msg");
+        function checkedKeys() { return boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }); }
+        boxes.forEach(function (b) {
+            b.addEventListener("change", function () {
+                dirty = true;
+                var n = checkedKeys().length;
+                asave.disabled = n === 0;
+                aMsg.className = n === 0 ? "msg warn" : "msg";
+                aMsg.textContent = n === 0 ? "Keep at least one station on." : n + " of " + boxes.length + " stations on.";
+            });
+        });
+        asave.addEventListener("click", function () { saveSettings(g, { allowed_stations: checkedKeys() }, aMsg, panel); });
+        var tools = el("div", "controls");
+        var all = el("button", "btn ghost", "Select all");
+        all.type = "button";
+        all.addEventListener("click", function () { boxes.forEach(function (b) { b.checked = true; }); boxes[0] && boxes[0].dispatchEvent(new Event("change")); });
+        tools.appendChild(all); tools.appendChild(asave);
+        al.appendChild(grid); al.appendChild(tools); al.appendChild(aMsg);
+        wrap.appendChild(al);
+
+        // --- Advent ---
+        var adv = section("The /advent command", "Who sees the candle and the verse when someone uses /advent in this server.");
+        var advMsg = el("div", "msg");
+        var modes = [
+            ["private", "Only the person who uses it", "The default. Nobody else in the channel sees it."],
+            ["public", "Everyone in the channel", "The candle and verse are posted where everyone can read them."],
+            ["off", "Turned off", "People who try it are told the moderators have turned it off."]
+        ];
+        var chosen = pendingOr(g, "advent_mode", "private");
+        var radios = [];
+        modes.forEach(function (m) {
+            var lab = el("label", "dx-check");
+            var r = document.createElement("input");
+            r.type = "radio"; r.name = "advent-" + g.id; r.value = m[0]; r.checked = chosen === m[0];
+            radios.push(r);
+            lab.appendChild(r);
+            var t = el("span", "stext");
+            t.appendChild(el("strong", null, m[1]));
+            t.appendChild(el("span", "small", m[2]));
+            lab.appendChild(t);
+            r.addEventListener("change", function () {
+                if (!r.checked) return;
+                var before = chosen;
+                chosen = m[0];
+                saveSettings(g, { advent_mode: m[0] }, advMsg, panel, null, function () {
+                    chosen = before;
+                    radios.forEach(function (x) { x.checked = x.value === before; });
+                });
+            });
+            adv.appendChild(lab);
+        });
+        adv.appendChild(advMsg);
+        wrap.appendChild(adv);
+
+        // --- copy, paste, reset ---
+        var cp = section("Copy, paste and reset", "Copy this server's settings to use on another server, or put everything back to the defaults. The station it is tuned to is never copied or reset.");
+        var cpMsg = el("div", "msg");
+        if (flashMsg) { cpMsg.className = "msg ok"; cpMsg.textContent = flashMsg; flashMsg = null; }
+        function currentSettings() {
+            return {
+                volume: pendingOr(g, "volume", 100),
+                allowed_stations: allowedKeys(g),
+                advent_mode: pendingOr(g, "advent_mode", "private"),
+                station_lock: Boolean(pendingOr(g, "station_lock", false)),
+                nightly_refresh: Boolean(pendingOr(g, "nightly_refresh", true))
+            };
+        }
+        function applyAll(settings, doneText) {
+            saveSettings(g, settings, cpMsg, panel, function () { flashMsg = doneText; render(); });
+        }
+        var cprow = el("div", "controls");
+        var copyBtn = el("button", "btn ghost", "Copy these settings");
+        copyBtn.type = "button";
+        copyBtn.addEventListener("click", function () {
+            clip = { from: g.name, settings: currentSettings() };
+            saveClip();
+            cpMsg.className = "msg ok";
+            cpMsg.textContent = "Copied. Open another server and use \u201CPaste settings\u201D.";
+            pasteBtn.hidden = false;
+            pasteBtn.textContent = "Paste settings from " + g.name;
+        });
+        var pasteBtn = el("button", "btn ghost save", "");
+        pasteBtn.type = "button";
+        pasteBtn.hidden = !(clip && clip.settings);
+        if (clip && clip.from) pasteBtn.textContent = "Paste settings from " + clip.from;
+        pasteBtn.addEventListener("click", function () {
+            if (!clip || !clip.settings) return;
+            var known = me.stations.map(function (x) { return x.key; });
+            var body = Object.assign({}, clip.settings);
+            body.allowed_stations = (body.allowed_stations || []).filter(function (k) { return known.indexOf(k) >= 0; });
+            if (body.allowed_stations.length === 0) delete body.allowed_stations;
+            applyAll(body, "Pasted the settings from " + clip.from + ".");
+        });
+        var resetBtn = el("button", "btn ghost save", "Reset to defaults");
+        resetBtn.type = "button";
+        var resetTimer = null;
+        resetBtn.addEventListener("click", function () {
+            if (resetBtn.dataset.armed !== "1") {
+                resetBtn.dataset.armed = "1";
+                resetBtn.textContent = "Really reset? Click again";
+                resetTimer = setTimeout(function () { resetBtn.dataset.armed = "0"; resetBtn.textContent = "Reset to defaults"; }, 4000);
+                return;
+            }
+            clearTimeout(resetTimer);
+            resetBtn.dataset.armed = "0";
+            resetBtn.textContent = "Reset to defaults";
+            applyAll({
+                volume: 100,
+                allowed_stations: me.stations.map(function (x) { return x.key; }),
+                advent_mode: "private",
+                station_lock: false,
+                nightly_refresh: true
+            }, "Everything is back to the defaults.");
+        });
+        cprow.appendChild(copyBtn); cprow.appendChild(pasteBtn); cprow.appendChild(resetBtn);
+        cp.appendChild(cprow);
+        cp.appendChild(el("p", "small", "Defaults: full volume, every station allowed, /advent private to the person who uses it, station not locked, fresh voice connection every 6 hours on."));
+        cp.appendChild(cpMsg);
+        wrap.appendChild(cp);
+
+        // --- switches ---
+        var sw = section("Other options");
+        var switches = el("div", "switches dx-plain");
+        var swMsg = el("div", "msg");
         function addSwitch(field, fallback, title, help) {
-            var current = g[field] === undefined ? fallback : g[field];
-            if (g.pending_settings && typeof g.pending_settings[field] === "boolean") current = g.pending_settings[field];
             var label = el("label", "switch");
             var input = document.createElement("input");
             input.type = "checkbox";
-            input.checked = Boolean(current);
+            input.checked = Boolean(pendingOr(g, field, fallback));
             var text = el("span", "stext");
             text.appendChild(el("strong", null, title));
             text.appendChild(el("span", "small", help));
@@ -401,45 +646,20 @@
             label.appendChild(el("span", "track"));
             label.appendChild(text);
             input.addEventListener("change", function () {
-                var wanted = input.checked;
-                input.disabled = true;
-                switchMessage.className = "msg";
-                switchMessage.textContent = "Sending…";
-                var body = {};
+                var wanted = input.checked, body = {};
                 body[field] = wanted;
-                api("/guild/" + encodeURIComponent(g.id) + "/settings", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(body)
-                }).then(function (r) {
-                    return r.json().then(function (data) { return { ok: r.ok, data: data }; });
-                }).then(function (res) {
-                    if (res.ok) {
-                        switchMessage.className = "msg ok";
-                        switchMessage.textContent = "Saved. Frosty Tunes applies it within about 30 seconds.";
-                        setExpiry(3600);
-                    } else {
-                        input.checked = !wanted;
-                        switchMessage.className = "msg bad";
-                        switchMessage.textContent = res.data && res.data.error ? "Not changed: " + res.data.error : "Not changed.";
-                    }
-                }).catch(function () {
-                    input.checked = !wanted;
-                    switchMessage.className = "msg bad";
-                    switchMessage.textContent = "Could not reach the server. Try again.";
-                }).then(function () {
-                    setTimeout(function () { input.disabled = false; }, 5000);
-                });
+                saveSettings(g, body, swMsg, panel, null, function () { input.checked = !wanted; });
             });
             switches.appendChild(label);
         }
         addSwitch("station_lock", false, "Lock the station",
             "Only people with Manage Server can change the station. If the stream ever fails, the temporary fallback still plays, then it goes back to your station.");
-        addSwitch("nightly_refresh", true, "Nightly refresh",
-            "Around 3:00 AM Toronto time, Frosty Tunes briefly leaves and rejoins to keep the audio healthy. Turn this off if you would rather it not.");
-        switches.appendChild(switchMessage);
-        card.appendChild(switches);
-        return card;
+        addSwitch("nightly_refresh", true, "Fresh voice connection every 6 hours",
+            "At 3 AM, 9 AM, 3 PM and 9 PM Toronto time, Frosty Tunes briefly leaves and rejoins (a few seconds of quiet) to keep the audio healthy. Turn this off if you would rather it not.");
+        switches.appendChild(swMsg);
+        sw.appendChild(switches);
+        wrap.appendChild(sw);
+        return wrap;
     }
 
     function render() {
@@ -455,8 +675,18 @@
         var list = $("guilds");
         list.textContent = "";
         show("empty", me.guilds.length === 0);
-        me.guilds.forEach(function (g) { var c = renderGuild(g); c.dataset.search = (g.name || "").toLowerCase(); list.appendChild(c); });
-        $("search").hidden = me.guilds.length < 6;
+        if (selectedId === null && me.guilds.length === 1) selectedId = me.guilds[0].id;   // only one server: open it straight away
+        var picked = null;
+        me.guilds.forEach(function (g) { if (g.id === selectedId) picked = g; });
+        if (picked === null) selectedId = null;
+        var detail = $("detail");
+        detail.textContent = "";
+        detail.hidden = picked === null;
+        if (picked !== null) detail.appendChild(renderDetail(picked));
+        $("summary").hidden = picked !== null;
+        $("guilds").hidden = picked !== null;
+        me.guilds.forEach(function (g) { var c = renderRow(g); c.dataset.search = (g.name || "").toLowerCase(); list.appendChild(c); });
+        $("search").hidden = picked !== null || me.guilds.length < 6;
         filterGuilds();
 
         var summary = $("summary");
