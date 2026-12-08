@@ -202,7 +202,8 @@
             <div class="card">
                 <h2>Servers</h2>
                 <input type="text" class="searchbox" id="srv-search" placeholder="Search servers…" aria-label="Search servers">
-                <div class="srv-grid" id="guild-rows"></div>
+                <div class="dx-list" id="guild-rows"></div>
+                <div id="guild-detail" hidden></div>
             </div>
 
             </section>
@@ -428,6 +429,7 @@
         return a.name.localeCompare(b.name);
     }
 
+    var hkSel = null;
     function render(data) {
         setExpiry(data.session_seconds_left);
         var s = data.status;
@@ -473,15 +475,56 @@
         s.stations.forEach(function (st) { names[st.key] = st.name; });
         var rows = $("guild-rows");
         rows.textContent = "";
+        var picked = null;
+        s.guilds.forEach(function (g) { if (g.id === hkSel) picked = g; });
+        if (picked === null) hkSel = null;
         s.guilds.slice().sort(serverOrder).forEach(function (g) {
-            var tr = el("div", "srv");
+            var tr = el("button", "dx-row");
+            tr.type = "button";
+            var info = el("div", "info");
+            info.appendChild(el("div", "name", g.name));
+            var state = g.fallback ? "Fallback audio" : (g.playing ? "Playing" : (g.channel ? "Silent" : "Not in voice"));
+            var meta = el("div", "meta");
+            meta.appendChild(el("span", "srv-state " + (g.fallback ? "warn" : (g.playing ? "ok" : (g.channel ? "bad" : ""))), "\u25CF " + state));
+            meta.appendChild(document.createTextNode("  \u00B7  " + (names[g.station] || g.station) + (g.channel ? "  \u00B7  " + (g.listeners || 0) + " listening" : "")));
+            info.appendChild(meta);
+            tr.appendChild(info);
+            tr.appendChild(el("span", "dx-go", "Open \u203A"));
+            tr.addEventListener("click", function () { hkSel = g.id; render(data); window.scrollTo(0, 0); });
+            tr.dataset.search = (g.name + " " + g.id).toLowerCase();
+            rows.appendChild(tr);
+        });
+        var det = $("guild-detail");
+        det.textContent = "";
+        det.hidden = picked === null;
+        rows.hidden = picked !== null;
+        $("srv-search").hidden = picked !== null;
+        if (picked !== null) {
+            var g = picked;
+            var back = el("button", "btn ghost", "\u2039 All servers");
+            back.type = "button";
+            back.addEventListener("click", function () { hkSel = null; render(data); });
+            det.appendChild(back);
+            var card = el("div", "card dx-sec");
             var top = el("div", "srv-top");
             top.appendChild(el("span", "srv-name", g.name));
-            var state = g.fallback ? "Fallback audio" : (g.playing ? "Playing" : (g.channel ? "Silent" : "Not in voice"));
-            top.appendChild(el("span", "srv-state " + (g.fallback ? "warn" : (g.playing ? "ok" : (g.channel ? "bad" : ""))), "\u25CF " + state));
-            tr.appendChild(top);
-            tr.appendChild(el("div", "small", "Voice: " + (g.channel || "-") + "  \u00B7  Station: " + (names[g.station] || g.station) + (g.channel ? "  \u00B7  " + (g.listeners || 0) + " listening" : "")));
-            tr.appendChild(el("div", "mono", g.id));
+            var st2 = g.fallback ? "Fallback audio" : (g.playing ? "Playing" : (g.channel ? "Silent" : "Not in voice"));
+            top.appendChild(el("span", "srv-state " + (g.fallback ? "warn" : (g.playing ? "ok" : (g.channel ? "bad" : ""))), "\u25CF " + st2));
+            card.appendChild(top);
+            card.appendChild(el("div", "small", "Voice: " + (g.channel || "-") + "  \u00B7  Station: " + (names[g.station] || g.station) + (g.channel ? "  \u00B7  " + (g.listeners || 0) + " listening" : "")));
+            card.appendChild(el("div", "mono", g.id));
+            var list = el("ul", "steps small");
+            list.style.cssText = "list-style:disc;padding-left:1.2rem;margin-top:.8rem";
+            var blocked = g.blocked_stations || [];
+            var adv = { private: "only the person who uses it", "public": "everyone in the channel", off: "turned off" }[g.advent_mode || "private"];
+            [
+                "Volume: " + (typeof g.volume === "number" ? g.volume : 100) + "%",
+                "Stations allowed: " + (s.stations.length - blocked.length) + " of " + s.stations.length + (blocked.length ? " (off: " + blocked.map(function (k) { return names[k] || k; }).join(", ") + ")" : ""),
+                "/advent: " + adv,
+                "Station locked: " + (g.station_lock ? "yes" : "no"),
+                "Nightly refresh: " + (g.nightly_refresh === false ? "off" : "on")
+            ].forEach(function (t) { list.appendChild(el("li", null, t)); });
+            card.appendChild(list);
             var act = el("div", "srv-acts");
             var rl = el("button", "btn ghost sm", "Reload");
             rl.type = "button";
@@ -507,10 +550,10 @@
                 });
             });
             act.appendChild(rj);
-            tr.appendChild(act);
-            tr.dataset.search = (g.name + " " + g.id).toLowerCase();
-            rows.appendChild(tr);
-        });
+            card.appendChild(act);
+            det.appendChild(card);
+            det.appendChild(renderAccess(g, data.access || {}));
+        }
 
         filterServers();
         $("dot-activity").hidden = !s.errors.length;
@@ -526,6 +569,9 @@
                 else if (c.type === "set_maintenance") line = "Maintenance mode: " + (c.on ? "turn on" : "turn off");
                 else if (c.type === "reload") line = c.all ? "Reload streams in all servers" : "Reload the stream in " + c.guild_id;
                 else if (c.type === "rejoin") line = c.all ? "Rejoin voice in all servers" : "Rejoin voice in " + c.guild_id;
+                else if (c.type === "access_request") line = "Access request for " + c.guild_id;
+                else if (c.type === "set_helpers") line = "Helper " + c.op + " in " + c.guild_id;
+                else if (c.type === "set_settings") line = "Settings change in " + c.guild_id + " (by " + c.by + ")";
                 else line = c.guild_id + " → " + (names[c.station] || c.station) + " (by " + c.by + ")";
                 pending.appendChild(el("div", "", line));
             });
@@ -537,6 +583,76 @@
         list.textContent = "";
         if (!s.errors.length) list.appendChild(el("li", "", "Nothing recent."));
         s.errors.slice().reverse().forEach(function (e) { list.appendChild(el("li", "", e)); });
+    }
+
+    var ACCESS_TEXT = {
+        you_denied: "You said no, so other servers are locked for you.",
+        owner_denied: "The server's owner said no.",
+        expired: "The last request expired before it was answered.",
+        no_owner: "No owner found for this server.",
+        owner_dm_closed: "The server's owner has direct messages closed, so they could not be asked.",
+        dm_closed_you: "Your own direct messages are closed, so the confirmation could not be sent.",
+        revoked: "The owner ended the last access early.",
+        ended: "The last approved hour is over.",
+        blocked: "A request is not possible right now (locked).",
+        own_server: "You already manage this server yourself, so no request is needed.",
+        no_guild: "The bot is not in that server."
+    };
+    function minutesText(until) {
+        var mins = Math.max(0, Math.ceil((until - Date.now()) / 60000));
+        return mins >= 60 ? Math.floor(mins / 60) + " h " + (mins % 60) + " min" : mins + " min";
+    }
+    // Access to another server's settings: you confirm by DM, then the server's owner confirms by DM, then you get one hour.
+    function renderAccess(g, acc) {
+        var box = el("div", "card dx-sec");
+        box.appendChild(el("h3", "dx-h", "Settings access"));
+        var here = function (r) { return r.guild_id === g.id; };
+        var grant = (acc.grants || []).filter(here)[0];
+        var pend = (acc.pending || []).filter(here)[0];
+        var lock = (acc.locks || []).filter(function (l) { return l.guild_id === g.id || l.guild_id === null; })[0];
+        var last = (acc.results || []).filter(here).sort(function (a, b) { return b.at - a.at; })[0];
+        var msg = el("div", "msg");
+        if (grant) {
+            box.appendChild(el("p", "small", "Approved by the server's owner. " + minutesText(grant.until) + " left."));
+            var open = el("a", "btn sm", "Open its settings");
+            open.href = "/dashboard/?server=" + encodeURIComponent(g.id);
+            box.appendChild(open);
+            box.appendChild(el("p", "small", "You can change everything for this server except its helpers. The owner can end it any time, and gets a summary of what you changed."));
+            return box;
+        }
+        if (pend) {
+            box.appendChild(el("p", "small", pend.stage === 1
+                ? "Waiting for you to confirm in your direct messages (Accept or Deny)."
+                : "Waiting for the server's owner to answer their direct message."));
+            box.appendChild(el("p", "small", "Expires in " + minutesText(pend.expires) + "."));
+            return box;
+        }
+        if (lock) {
+            box.appendChild(el("p", "small warn", (lock.guild_id === null ? "Locked for every other server" : "Locked for this server") + " for another " + minutesText(lock.until) + "."));
+        } else {
+            box.appendChild(el("p", "small", "To change this server's settings, ask for access. You confirm in your direct messages, then the server's owner is asked. If they accept you get one hour."));
+            var ask = el("button", "btn sm", "Request access");
+            ask.type = "button";
+            ask.addEventListener("click", function () {
+                ask.disabled = true;
+                msg.className = "msg"; msg.textContent = "Sending…";
+                adminPost("/admin/access/request", { guild_id: g.id }).then(function (res) {
+                    if (res.ok) {
+                        msg.className = "msg ok";
+                        msg.textContent = "Requested. Check your direct messages in about 30 seconds.";
+                        setTimeout(load, 40000);
+                    } else {
+                        msg.className = "msg bad";
+                        msg.textContent = failText(res);
+                        ask.disabled = false;
+                    }
+                });
+            });
+            box.appendChild(ask);
+        }
+        if (last && ACCESS_TEXT[last.state]) box.appendChild(el("p", "small", ACCESS_TEXT[last.state]));
+        box.appendChild(msg);
+        return box;
     }
 
     function load() {

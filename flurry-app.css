@@ -59,3 +59,40 @@ th { color: var(--gold); letter-spacing: 0.1em; font-weight: 700; }
 .tools { flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem 0.6rem; }
 .session { white-space: nowrap; }
 @media (max-width: 600px) { .tools { justify-content: flex-start; } }
+
+
+/* ---- Dashboard: compact server list and one server's settings ---- */
+.dx-list { display: flex; flex-direction: column; gap: .6rem; }
+.dx-row { display: flex; align-items: center; gap: 1rem; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: var(--card-bg, rgba(15,23,42,.78)); border: 1px solid var(--card-border, rgba(255,255,255,.12)); border-radius: 16px; padding: .8rem 1rem; }
+.dx-row:hover { border-color: rgba(255,255,255,.35); background: rgba(255,255,255,.06); }
+.dx-row:focus-visible { outline: 3px solid #5cb8ff; outline-offset: 2px; }
+.dx-row img, .dx-row .ph, .dx-detail .guild img, .dx-detail .guild .ph { width: 44px; height: 44px; border-radius: 50%; flex: none; object-fit: cover; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.12); font-weight: 700; }
+.dx-row .info { flex: 1 1 auto; min-width: 0; }
+.dx-row .name { font-weight: 700; overflow-wrap: anywhere; }
+.dx-row .meta { color: var(--text-muted, #94a3b8); font-size: .88rem; overflow-wrap: anywhere; }
+.dx-go { flex: none; font-weight: 700; color: #5cb8ff; white-space: nowrap; }
+.dx-detail { display: flex; flex-direction: column; gap: 1rem; }
+.dx-back { align-self: flex-start; }
+.dx-sec { margin: 0; }
+.dx-h { font-size: 1.05rem; margin: 0 0 .3rem; }
+.dx-vol { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin-top: .7rem; }
+.dx-vol input[type=range] { flex: 1 1 200px; min-width: 140px; accent-color: #0088ff; }
+.dx-volnum { min-width: 3.2rem; font-variant-numeric: tabular-nums; }
+.dx-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .5rem .8rem; margin: .8rem 0; }
+.dx-check { display: flex; align-items: flex-start; gap: .6rem; cursor: pointer; padding: .35rem 0; }
+.dx-check input { margin-top: .2rem; width: 1.1rem; height: 1.1rem; accent-color: #0088ff; flex: none; }
+.dx-check .stext { display: flex; flex-direction: column; min-width: 0; }
+.dx-sec > .dx-check { padding: .55rem 0; }
+.dx-plain { margin-top: .6rem !important; padding-top: 0 !important; border-top: 0 !important; }
+#guild-detail { display: flex; flex-direction: column; align-items: flex-start; gap: .9rem; }
+#guild-detail .card { align-self: stretch; }
+#guild-detail .srv-acts { display: flex; gap: .5rem; margin-top: 1rem; }
+
+/* v1.4.5: access tags, notes and helpers */
+.dx-tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--ice, #dff1ff); color: var(--ink, #12304a); vertical-align: middle; }
+.dx-note { margin: 12px 0; padding: 10px 14px; border-radius: 12px; font-size: 14px; background: rgba(120, 190, 255, .16); border: 1px solid rgba(120, 190, 255, .4); }
+.dx-helpers { display: grid; gap: 8px; margin: 8px 0 12px; }
+.dx-helper { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .06); word-break: break-all; }
+.dx-addrow { display: flex; gap: 8px; flex-wrap: wrap; }
+.dx-addrow input { flex: 1 1 180px; min-width: 0; }

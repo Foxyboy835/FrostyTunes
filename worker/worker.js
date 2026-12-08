@@ -1,4 +1,4 @@
-// Frosty Tunes Worker v4.4 (Cloudflare Worker)
+// Frosty Tunes Worker v4.6 (Cloudflare Worker)
 //
 // Public (as before):
 //   GET  /stats                 latest counts-only snapshot for the website
@@ -8,6 +8,7 @@
 //   POST /bot/status            full private status, every few minutes
 //   GET  /bot/commands          waiting changes (read only, cheap, polled often)
 //   POST /bot/ack               the bot reports which changes it handled
+//   POST /bot/access            the bot's access state (helpers, approved hours, locks); stored only when it is sent
 //
 // Login (only on the api host, so the cookie stays on frostytunes.com):
 //   GET  /auth/login?next=dashboard|housekeeping
@@ -18,6 +19,9 @@
 //   GET  /me                          who they are + the servers they manage that the bot is in
 //   POST /guild/:id/station {station}  queue a station change for one of those servers
 //   POST /guild/:id/settings {nightly_refresh?, station_lock?}  queue a settings change (booleans) for one of those servers
+//   POST /guild/:id/helpers {op: add|remove, user_id}  the server's OWNER adds or removes a helper (helpers can change everything else)
+// A user may use /guild/:id/station and /settings for a server when they manage it, are a helper there, or (the bot owner only)
+// have an approved hour for it. /me lists every such server with an "access" field.
 //
 // Maintenance (the site and dashboard show a pop-up while it is on):
 //   GET  /maintenance                 public {on, message, since, incident} (incident = the open one shown as the red site bar, or null)
@@ -40,6 +44,7 @@
 //   POST /admin/maintenance           {on, message?} turn the maintenance pop-up (and the bot's maintenance mode) on or off
 //   POST /admin/rejoin                {guild_id} or {all: true}: the bot leaves and rejoins voice
 //   POST /admin/reload                {guild_id} or {all: true}: reloads the stream, the bot stays in voice
+//   POST /admin/access/request        {guild_id}: ask to open another server's settings (the bot DMs you, then the server's owner)
 // Announcing: the Worker queues "announce_news" / "edit_news" for the bot (same queue the bot already polls), and
 // the bot posts them in the support server. A scheduled post is announced when its time comes: the bot's
 // regular poll is what notices (no cron needed).
@@ -70,7 +75,9 @@ const NEWS_BODY_MAX = 6000;
 const MAX_SCHEDULE_DAYS = 366;
 const MAINT_MESSAGE_MAX = 300;
 const DEFAULT_MAINT_MESSAGE = "Frosty Tunes is under maintenance right now. Music may pause for a bit and the dashboard may not save changes. We'll be back soon!";
-const SCHEDULE_NOW_SLACK_MS = 30000;   // a time within 30 seconds of now just means now
+const SCHEDULE_NOW_SLACK_MS = 30000;
+const HELPER_MAX = 10;
+const ACCESS_LIST_MAX = 300;   // a time within 30 seconds of now just means now
 
 // ---------- small helpers ----------
 
@@ -204,6 +211,8 @@ async function handleStats(request, env) {
 
 // ---------- private bot status ----------
 
+const ADVENT_MODES = ["private", "public", "off"];
+
 function sanitizeStatus(body) {
   if (!body || typeof body !== "object") return null;
 
@@ -230,6 +239,11 @@ function sanitizeStatus(body) {
       fallback: Boolean(g.fallback),
       nightly_refresh: g.nightly_refresh !== false,   // on unless the server turned it off
       station_lock: g.station_lock === true,
+      volume: Number.isInteger(g.volume) ? Math.max(5, Math.min(100, g.volume)) : 100,
+      blocked_stations: (Array.isArray(g.blocked_stations) ? g.blocked_stations : [])
+        .slice(0, MAX_STATIONS)
+        .filter((k) => typeof k === "string" && k.length > 0 && k.length <= 100),
+      advent_mode: ADVENT_MODES.includes(g.advent_mode) ? g.advent_mode : "private",
       listeners: count(g.listeners, 100000),   // a number only, never names
     }));
 
@@ -249,6 +263,52 @@ function sanitizeStatus(body) {
   };
 }
 
+// ---------- access (helpers and approved hours; the bot is the source of truth) ----------
+
+function sanitizeAccess(body) {
+  if (!body || typeof body !== "object") return null;
+  const ids = (list) => (Array.isArray(list) ? list.map(String).filter(isSnowflake).slice(0, HELPER_MAX) : []);
+  const num = (v) => (Number.isFinite(v) ? Math.round(v) : 0);
+  const rows = (list, make) => (Array.isArray(list) ? list.slice(0, ACCESS_LIST_MAX).map(make).filter(Boolean) : []);
+  const helpers = {};
+  if (body.helpers && typeof body.helpers === "object") {
+    for (const [gid, list] of Object.entries(body.helpers).slice(0, MAX_GUILDS)) {
+      if (isSnowflake(gid) && ids(list).length) helpers[gid] = ids(list);
+    }
+  }
+  const pair = (r, extra) => (r && isSnowflake(String(r.user_id)) && (r.guild_id === null || isSnowflake(String(r.guild_id)))
+    ? { guild_id: r.guild_id === null ? null : String(r.guild_id), user_id: String(r.user_id), ...extra(r) } : null);
+  return {
+    helpers,
+    grants: rows(body.grants, (r) => (r && isSnowflake(String(r.guild_id)) ? pair(r, (x) => ({ until: num(x.until) })) : null)),
+    pending: rows(body.pending, (r) => (r && isSnowflake(String(r.guild_id)) ? pair(r, (x) => ({ stage: x.stage === 2 ? 2 : 1, expires: num(x.expires) })) : null)),
+    locks: rows(body.locks, (r) => pair(r || {}, (x) => ({ until: num(x.until) }))),
+    results: rows(body.results, (r) => pair(r || {}, (x) => ({ state: text(x.state, 24), at: num(x.at), until: x.until ? num(x.until) : null }))),
+  };
+}
+
+async function readAccess(env) {
+  const stored = await env.STATS.get("access", "json");
+  const now = Date.now();
+  const empty = { helpers: {}, grants: [], pending: [], locks: [], results: [] };
+  if (!stored) return empty;
+  return {
+    helpers: stored.helpers || {},
+    grants: (stored.grants || []).filter((g) => g.until > now),
+    pending: (stored.pending || []).filter((p) => p.expires > now),
+    locks: (stored.locks || []).filter((l) => l.until > now),
+    results: stored.results || [],
+  };
+}
+
+// "manager" (Discord says so), "helper" (named by the server's owner), "granted" (approved hour, bot owner only) or null
+function guildAccess(session, env, access, guildId) {
+  if (session.data.guilds.includes(guildId)) return "manager";
+  if ((access.helpers[guildId] || []).includes(session.data.id)) return "helper";
+  if (isOwner(session, env) && access.grants.some((g) => g.guild_id === guildId && g.user_id === session.data.id)) return "granted";
+  return null;
+}
+
 async function handleBot(request, env, path) {
   if (!(await botAuthorized(request, env))) return json({ error: "unauthorized" }, 401, request);
 
@@ -263,6 +323,15 @@ async function handleBot(request, env, path) {
     } catch (e) {
       /* ignore */
     }
+    return json({ ok: true }, 200, request);
+  }
+
+  if (path === "/bot/access" && request.method === "POST") {
+    const parsed = await readBody(request);
+    if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+    const clean = sanitizeAccess(parsed.body);
+    if (!clean) return json({ error: "invalid body" }, 400, request);
+    await env.STATS.put("access", JSON.stringify(clean));
     return json({ ok: true }, 200, request);
   }
 
@@ -407,6 +476,7 @@ async function handleCallback(request, env) {
     id: String(user.id),
     username: text(user.global_name || user.username, 80),
     guilds: guilds.filter((g) => isSnowflake(String(g.id)) && canManage(g)).map((g) => String(g.id)),
+    owned: guilds.filter((g) => isSnowflake(String(g.id)) && g.owner === true).map((g) => String(g.id)),
     last_command: 0,
     expires: Date.now() + SESSION_SECONDS * 1000,
   };
@@ -453,18 +523,33 @@ async function handleMe(request, env) {
   if (!session) return json({ error: "not logged in" }, 401, request);
 
   const status = await env.STATS.get("admin:status", "json");
-  const manageable = new Set(session.data.guilds);
+  const access = await readAccess(env);
+  const owned = new Set(session.data.owned || []);
   const queue = (await env.STATS.get("cmds", "json")) || {};
 
   const guilds = status
     ? status.guilds
-        .filter((g) => manageable.has(g.id))
-        .map((g) => {
+        .map((g) => ({ g, level: guildAccess(session, env, access, g.id) }))
+        .filter((x) => x.level)
+        .map(({ g, level }) => {
           const waiting = queue[`settings:${g.id}`];
+          const grant = access.grants.find((a) => a.guild_id === g.id && a.user_id === session.data.id);
           return {
             ...g,
+            access: level,
+            access_until: level === "granted" && grant ? grant.until : null,
+            is_server_owner: owned.has(g.id),
+            helpers: access.helpers[g.id] || [],
             pending: queue[g.id] ? queue[g.id].station : null,
-            pending_settings: waiting ? { nightly_refresh: waiting.nightly_refresh, station_lock: waiting.station_lock } : null,
+            pending_settings: waiting
+              ? {
+                  nightly_refresh: waiting.nightly_refresh,
+                  station_lock: waiting.station_lock,
+                  volume: waiting.volume,
+                  allowed_stations: waiting.allowed_stations,
+                  advent_mode: waiting.advent_mode,
+                }
+              : null,
           };
         })
     : [];
@@ -490,8 +575,8 @@ async function handleSetStation(request, env, guildId) {
   if (!session) return json({ error: "not logged in" }, 401, request);
   if (!isSnowflake(guildId)) return json({ error: "bad server" }, 400, request);
 
-  // They must manage this server (checked at login) AND the bot must be in it.
-  if (!session.data.guilds.includes(guildId)) return json({ error: "you do not manage that server" }, 403, request);
+  // They must manage this server (checked at login), be its helper, or hold an approved hour; AND the bot must be in it.
+  if (!guildAccess(session, env, await readAccess(env), guildId)) return json({ error: "you do not manage that server" }, 403, request);
   const status = await env.STATS.get("admin:status", "json");
   if (!status || !status.guilds.some((g) => g.id === guildId)) {
     return json({ error: "the bot is not in that server" }, 404, request);
@@ -533,7 +618,7 @@ async function handleSetSettings(request, env, guildId) {
   const session = await getSession(request, env);
   if (!session) return json({ error: "not logged in" }, 401, request);
   if (!isSnowflake(guildId)) return json({ error: "bad server" }, 400, request);
-  if (!session.data.guilds.includes(guildId)) return json({ error: "you do not manage that server" }, 403, request);
+  if (!guildAccess(session, env, await readAccess(env), guildId)) return json({ error: "you do not manage that server" }, 403, request);
   const status = await env.STATS.get("admin:status", "json");
   if (!status || !status.guilds.some((g) => g.id === guildId)) {
     return json({ error: "the bot is not in that server" }, 404, request);
@@ -545,6 +630,22 @@ async function handleSetSettings(request, env, guildId) {
   const change = {};
   if (typeof body.nightly_refresh === "boolean") change.nightly_refresh = body.nightly_refresh;
   if (typeof body.station_lock === "boolean") change.station_lock = body.station_lock;
+  if (body.volume !== undefined) {
+    if (!Number.isInteger(body.volume) || body.volume < 5 || body.volume > 100) return json({ error: "volume must be 5 to 100" }, 400, request);
+    change.volume = body.volume;
+  }
+  if (body.allowed_stations !== undefined) {
+    const known = new Set(status.stations.map((s) => s.key));
+    const list = Array.isArray(body.allowed_stations) ? [...new Set(body.allowed_stations)] : null;
+    if (!list || list.length === 0 || !list.every((k) => typeof k === "string" && known.has(k))) {
+      return json({ error: "pick at least one station" }, 400, request);
+    }
+    change.allowed_stations = list;
+  }
+  if (body.advent_mode !== undefined) {
+    if (!ADVENT_MODES.includes(body.advent_mode)) return json({ error: "unknown advent option" }, 400, request);
+    change.advent_mode = body.advent_mode;
+  }
   if (Object.keys(change).length === 0) return json({ error: "nothing to change" }, 400, request);
 
   const now = Date.now();
@@ -561,6 +662,9 @@ async function handleSetSettings(request, env, guildId) {
     guild_id: guildId,
     ...(typeof waiting.nightly_refresh === "boolean" ? { nightly_refresh: waiting.nightly_refresh } : {}),
     ...(typeof waiting.station_lock === "boolean" ? { station_lock: waiting.station_lock } : {}),
+    ...(Number.isInteger(waiting.volume) ? { volume: waiting.volume } : {}),
+    ...(Array.isArray(waiting.allowed_stations) ? { allowed_stations: waiting.allowed_stations } : {}),
+    ...(ADVENT_MODES.includes(waiting.advent_mode) ? { advent_mode: waiting.advent_mode } : {}),
     ...change,   // two quick switches become one command; the newest value of each wins
     by: session.data.id,
     at: new Date(now).toISOString(),
@@ -575,6 +679,69 @@ async function handleSetSettings(request, env, guildId) {
   return json({ ok: true, queued: command.id }, 200, request);
 }
 
+async function handleSetHelpers(request, env, guildId) {
+  if (!sameSiteWrite(request)) return json({ error: "forbidden" }, 403, request);
+  const session = await getSession(request, env);
+  if (!session) return json({ error: "not logged in" }, 401, request);
+  if (!isSnowflake(guildId)) return json({ error: "bad server" }, 400, request);
+  if (!(session.data.owned || []).includes(guildId)) {
+    return json({ error: "only the server's owner can add or remove helpers (log out and in again if you just became the owner)" }, 403, request);
+  }
+  const status = await env.STATS.get("admin:status", "json");
+  if (!status || !status.guilds.some((g) => g.id === guildId)) return json({ error: "the bot is not in that server" }, 404, request);
+
+  const parsed = await readBody(request);
+  if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+  const op = parsed.body && parsed.body.op;
+  const userId = String((parsed.body && parsed.body.user_id) || "").trim();
+  if (op !== "add" && op !== "remove") return json({ error: "unknown action" }, 400, request);
+  if (!isSnowflake(userId)) return json({ error: "that does not look like a Discord ID (a long number)" }, 400, request);
+  const access = await readAccess(env);
+  const current = access.helpers[guildId] || [];
+  if (op === "add") {
+    if (userId === session.data.id) return json({ error: "you already have full access" }, 400, request);
+    if (current.includes(userId)) return json({ error: "that person is already a helper" }, 400, request);
+    if (current.length >= HELPER_MAX) return json({ error: `up to ${HELPER_MAX} helpers` }, 400, request);
+  } else if (!current.includes(userId)) {
+    return json({ error: "that person is not a helper" }, 400, request);
+  }
+
+  const now = Date.now();
+  if (now - (session.data.last_command || 0) < COMMAND_COOLDOWN_MS) return json({ error: "slow down a little" }, 429, request);
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  const command = { id: randomToken(8), type: "set_helpers", guild_id: guildId, op, user_id: userId, by: session.data.id, at: new Date(now).toISOString() };
+  queue[`helpers:${guildId}:${userId}`] = command;
+  await env.STATS.put("cmds", JSON.stringify(queue));
+  session.data.last_command = now;
+  session.data.expires = now + SESSION_SECONDS * 1000;
+  await env.STATS.put(session.key, JSON.stringify(session.data), { expirationTtl: SESSION_SECONDS });
+  return json({ ok: true, queued: command.id }, 200, request);
+}
+
+async function handleAccessRequest(request, env) {
+  const gate = await requireOwner(request, env, { write: true });
+  if (gate.response) return gate.response;
+  const parsed = await readBody(request);
+  if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+  const guildId = String((parsed.body && parsed.body.guild_id) || "");
+  if (!isSnowflake(guildId)) return json({ error: "bad server" }, 400, request);
+  const status = await env.STATS.get("admin:status", "json");
+  if (!status || !status.guilds.some((g) => g.id === guildId)) return json({ error: "the bot is not in that server" }, 404, request);
+  const me = gate.session.data.id;
+  const access = await readAccess(env);
+  if (gate.session.data.guilds.includes(guildId)) return json({ error: "you already manage that server" }, 400, request);
+  if (access.grants.some((g) => g.guild_id === guildId && g.user_id === me)) return json({ error: "you already have access to that server" }, 409, request);
+  if (access.pending.some((p) => p.guild_id === guildId && p.user_id === me)) return json({ error: "a request for that server is already waiting" }, 409, request);
+  if (access.locks.some((l) => l.user_id === me && (l.guild_id === null || l.guild_id === guildId))) {
+    return json({ error: "locked for now: a request was denied in the last 24 hours" }, 409, request);
+  }
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  const command = { id: randomToken(8), type: "access_request", guild_id: guildId, by: me, at: new Date().toISOString() };
+  queue[`access:${guildId}`] = command;
+  await env.STATS.put("cmds", JSON.stringify(queue));
+  return json({ ok: true, queued: command.id }, 200, request);
+}
+
 // ---------- owner only ----------
 
 async function handleAdminStatus(request, env) {
@@ -584,7 +751,8 @@ async function handleAdminStatus(request, env) {
   const status = await env.STATS.get("admin:status", "json");
   const queue = (await env.STATS.get("cmds", "json")) || {};
   const maintenance = await readMaintenance(env);
-  return json({ status, pending: visibleCommands(queue), session_seconds_left: secondsLeft(session), maintenance }, 200, request);
+  const access = await readAccess(env);
+  return json({ status, pending: visibleCommands(queue), session_seconds_left: secondsLeft(session), maintenance, access }, 200, request);
 }
 
 // ---------- maintenance + rejoin (owner) ----------
@@ -1185,6 +1353,15 @@ export default {
       if (path === "/admin/maintenance" && request.method === "POST") return await handleMaintenanceSet(request, env);
       if (path === "/admin/rejoin" && request.method === "POST") return await handleRejoin(request, env);
       if (path === "/admin/reload" && request.method === "POST") return await handleReload(request, env);
+      const helpersMatch = path.match(/^\/guild\/([0-9]+)\/helpers$/);
+      if (helpersMatch && request.method === "POST") {
+        if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
+        return await handleSetHelpers(request, env, helpersMatch[1]);
+      }
+      if (path === "/admin/access/request" && request.method === "POST") {
+        if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
+        return await handleAccessRequest(request, env);
+      }
       if (path === "/admin/status" && request.method === "GET") {
         if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
         return await handleAdminStatus(request, env);
