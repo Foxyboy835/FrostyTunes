@@ -552,6 +552,7 @@
             act.appendChild(rj);
             card.appendChild(act);
             det.appendChild(card);
+            det.appendChild(renderAccess(g, data.access || {}));
         }
 
         filterServers();
@@ -568,6 +569,9 @@
                 else if (c.type === "set_maintenance") line = "Maintenance mode: " + (c.on ? "turn on" : "turn off");
                 else if (c.type === "reload") line = c.all ? "Reload streams in all servers" : "Reload the stream in " + c.guild_id;
                 else if (c.type === "rejoin") line = c.all ? "Rejoin voice in all servers" : "Rejoin voice in " + c.guild_id;
+                else if (c.type === "access_request") line = "Access request for " + c.guild_id;
+                else if (c.type === "set_helpers") line = "Helper " + c.op + " in " + c.guild_id;
+                else if (c.type === "set_settings") line = "Settings change in " + c.guild_id + " (by " + c.by + ")";
                 else line = c.guild_id + " → " + (names[c.station] || c.station) + " (by " + c.by + ")";
                 pending.appendChild(el("div", "", line));
             });
@@ -579,6 +583,76 @@
         list.textContent = "";
         if (!s.errors.length) list.appendChild(el("li", "", "Nothing recent."));
         s.errors.slice().reverse().forEach(function (e) { list.appendChild(el("li", "", e)); });
+    }
+
+    var ACCESS_TEXT = {
+        you_denied: "You said no, so other servers are locked for you.",
+        owner_denied: "The server's owner said no.",
+        expired: "The last request expired before it was answered.",
+        no_owner: "No owner found for this server.",
+        owner_dm_closed: "The server's owner has direct messages closed, so they could not be asked.",
+        dm_closed_you: "Your own direct messages are closed, so the confirmation could not be sent.",
+        revoked: "The owner ended the last access early.",
+        ended: "The last approved hour is over.",
+        blocked: "A request is not possible right now (locked).",
+        own_server: "You already manage this server yourself, so no request is needed.",
+        no_guild: "The bot is not in that server."
+    };
+    function minutesText(until) {
+        var mins = Math.max(0, Math.ceil((until - Date.now()) / 60000));
+        return mins >= 60 ? Math.floor(mins / 60) + " h " + (mins % 60) + " min" : mins + " min";
+    }
+    // Access to another server's settings: you confirm by DM, then the server's owner confirms by DM, then you get one hour.
+    function renderAccess(g, acc) {
+        var box = el("div", "card dx-sec");
+        box.appendChild(el("h3", "dx-h", "Settings access"));
+        var here = function (r) { return r.guild_id === g.id; };
+        var grant = (acc.grants || []).filter(here)[0];
+        var pend = (acc.pending || []).filter(here)[0];
+        var lock = (acc.locks || []).filter(function (l) { return l.guild_id === g.id || l.guild_id === null; })[0];
+        var last = (acc.results || []).filter(here).sort(function (a, b) { return b.at - a.at; })[0];
+        var msg = el("div", "msg");
+        if (grant) {
+            box.appendChild(el("p", "small", "Approved by the server's owner. " + minutesText(grant.until) + " left."));
+            var open = el("a", "btn sm", "Open its settings");
+            open.href = "/dashboard/?server=" + encodeURIComponent(g.id);
+            box.appendChild(open);
+            box.appendChild(el("p", "small", "You can change everything for this server except its helpers. The owner can end it any time, and gets a summary of what you changed."));
+            return box;
+        }
+        if (pend) {
+            box.appendChild(el("p", "small", pend.stage === 1
+                ? "Waiting for you to confirm in your direct messages (Accept or Deny)."
+                : "Waiting for the server's owner to answer their direct message."));
+            box.appendChild(el("p", "small", "Expires in " + minutesText(pend.expires) + "."));
+            return box;
+        }
+        if (lock) {
+            box.appendChild(el("p", "small warn", (lock.guild_id === null ? "Locked for every other server" : "Locked for this server") + " for another " + minutesText(lock.until) + "."));
+        } else {
+            box.appendChild(el("p", "small", "To change this server's settings, ask for access. You confirm in your direct messages, then the server's owner is asked. If they accept you get one hour."));
+            var ask = el("button", "btn sm", "Request access");
+            ask.type = "button";
+            ask.addEventListener("click", function () {
+                ask.disabled = true;
+                msg.className = "msg"; msg.textContent = "Sending…";
+                adminPost("/admin/access/request", { guild_id: g.id }).then(function (res) {
+                    if (res.ok) {
+                        msg.className = "msg ok";
+                        msg.textContent = "Requested. Check your direct messages in about 30 seconds.";
+                        setTimeout(load, 40000);
+                    } else {
+                        msg.className = "msg bad";
+                        msg.textContent = failText(res);
+                        ask.disabled = false;
+                    }
+                });
+            });
+            box.appendChild(ask);
+        }
+        if (last && ACCESS_TEXT[last.state]) box.appendChild(el("p", "small", ACCESS_TEXT[last.state]));
+        box.appendChild(msg);
+        return box;
     }
 
     function load() {

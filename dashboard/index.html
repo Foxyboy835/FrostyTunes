@@ -314,6 +314,7 @@
 
     // ----- server list (compact) and one server's settings -----
     var selectedId = null;
+    try { var wanted = new URLSearchParams(location.search).get("server"); if (/^[0-9]{15,22}$/.test(wanted || "")) selectedId = wanted; } catch (e) { /* no deep link */ }
     var dirty = false;
     var flashMsg = null;   // a "Saved" line to show again after the panel is redrawn
     var clip = null;       // copied settings: { from: "Server name", settings: {...} }
@@ -352,7 +353,10 @@
         row.type = "button";
         row.appendChild(guildIcon(g));
         var info = el("div", "info");
-        info.appendChild(el("div", "name", g.name));
+        var nm = el("div", "name", g.name);
+        if (g.access === "helper") nm.appendChild(el("span", "dx-tag", "Helper"));
+        if (g.access === "granted") nm.appendChild(el("span", "dx-tag", "Approved hour"));
+        info.appendChild(nm);
         var meta = el("div", "meta");
         meta.appendChild(el("span", "dot " + (g.playing ? "on" : "")));
         meta.appendChild(document.createTextNode(statusLine(g)));
@@ -423,6 +427,13 @@
         info.appendChild(meta);
         head.appendChild(info);
         wrap.appendChild(head);
+
+        if (g.access === "helper") {
+            wrap.appendChild(el("div", "dx-note", "You are a helper on this server. You can change anything on this page except adding or removing helpers. Only the server's owner can do that."));
+        } else if (g.access === "granted") {
+            var mins = Math.max(0, Math.ceil(((g.access_until || 0) - Date.now()) / 60000));
+            wrap.appendChild(el("div", "dx-note", "The server's owner approved your access for about " + mins + " more minute" + (mins === 1 ? "" : "s") + ". You can change anything on this page except adding or removing helpers."));
+        }
 
         var panel = wrap;   // controls to pause while a save is in flight
 
@@ -659,7 +670,82 @@
         switches.appendChild(swMsg);
         sw.appendChild(switches);
         wrap.appendChild(sw);
+        wrap.appendChild(renderHelpers(g));
         return wrap;
+    }
+
+    // Helpers: people the server's owner trusts with this dashboard. Everyone with access can see the list; only the owner can change it.
+    function renderHelpers(g) {
+        var isOwner = g.is_server_owner === true;
+        var box = section("Helpers", isOwner
+            ? "Helpers can open this dashboard and change anything for this server (station, volume, stations allowed, /advent, the lock and the nightly refresh). The only thing they cannot do is add or remove helpers: only you, the server's owner, can. You can have up to 10."
+            : "Helpers can change everything for this server except adding or removing helpers. Only the server's owner can do that.");
+        var list = el("div", "dx-helpers");
+        var msg = el("div", "msg");
+        function draw() {
+            list.textContent = "";
+            var ids = g.helpers || [];
+            if (ids.length === 0) list.appendChild(el("p", "small", "No helpers yet."));
+            ids.forEach(function (id) {
+                var row = el("div", "dx-helper");
+                row.appendChild(el("code", null, id));
+                if (isOwner) {
+                    var rm = el("button", "btn ghost save", "Remove");
+                    rm.type = "button";
+                    rm.addEventListener("click", function () { send("remove", id, rm); });
+                    row.appendChild(rm);
+                }
+                list.appendChild(row);
+            });
+        }
+        function send(op, id, button) {
+            var controls = box.querySelectorAll("input, button");
+            Array.prototype.forEach.call(controls, function (c) { c.disabled = true; });
+            msg.className = "msg"; msg.textContent = "Sending…";
+            api("/guild/" + encodeURIComponent(g.id) + "/helpers", {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: op, user_id: id })
+            }).then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
+            .then(function (res) {
+                if (res.ok) {
+                    var ids = (g.helpers || []).filter(function (x) { return x !== id; });
+                    if (op === "add") ids.push(id);
+                    g.helpers = ids;
+                    msg.className = "msg ok";
+                    msg.textContent = op === "add" ? "Added. It takes effect within about 30 seconds." : "Removed. It takes effect within about 30 seconds.";
+                    setExpiry(3600);
+                    draw();
+                    setTimeout(function () { if (!dirty) load(); }, 40000);
+                } else {
+                    msg.className = "msg bad";
+                    msg.textContent = res.data && res.data.error ? "Not changed: " + res.data.error : "Not changed.";
+                }
+            }).catch(function () {
+                msg.className = "msg bad"; msg.textContent = "Could not reach the server. Try again.";
+            }).then(function () {
+                setTimeout(function () { Array.prototype.forEach.call(box.querySelectorAll("input, button"), function (c) { c.disabled = false; }); }, 5000);
+            });
+        }
+        box.appendChild(list);
+        if (isOwner) {
+            var row = el("div", "dx-addrow");
+            var input = document.createElement("input");
+            input.type = "text"; input.inputMode = "numeric"; input.placeholder = "Discord user ID"; input.maxLength = 22;
+            input.setAttribute("aria-label", "Discord user ID of the helper");
+            var add = el("button", "btn save", "Add helper");
+            add.type = "button";
+            add.addEventListener("click", function () {
+                var id = input.value.trim();
+                if (!/^[0-9]{15,22}$/.test(id)) { msg.className = "msg bad"; msg.textContent = "That does not look like a Discord ID. It is a long number."; return; }
+                send("add", id, add);
+                input.value = "";
+            });
+            row.appendChild(input); row.appendChild(add);
+            box.appendChild(row);
+            box.appendChild(el("p", "small", "To find an ID: in Discord open Settings, then Advanced, and turn on Developer Mode. Then right-click the person and choose Copy User ID."));
+        }
+        box.appendChild(msg);
+        draw();
+        return box;
     }
 
     function render() {
