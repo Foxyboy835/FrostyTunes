@@ -1,4 +1,4 @@
-// Frosty Tunes Worker v4.6 (Cloudflare Worker)
+// Frosty Tunes Worker v4.7 (Cloudflare Worker)
 //
 // Public (as before):
 //   GET  /stats                 latest counts-only snapshot for the website
@@ -1107,7 +1107,12 @@ function computeStates(clean, incidents) {
   const inVoice = clean.guilds.filter((g) => g.channel != null);
   const affected = inVoice.filter((g) => g.fallback || !g.playing).length;
   if (inVoice.length > 0 && affected > 0) states.streams = affected / inVoice.length >= 0.5 ? "down" : "degraded";
-  if (clean.nodes.length > 0 && clean.nodes.every((n) => !n.up)) states.streams = "down";
+  if (clean.nodes.length > 0) {
+    if (clean.nodes.every((n) => !n.up)) states.streams = "down";
+    // The first music server in the list is the main one. If it is out and a backup is carrying the servers,
+    // listeners may notice a short gap, so the page says "some servers affected". A backup that is out alone changes nothing for them.
+    else if (!clean.nodes[0].up) states.streams = worse(states.streams, "degraded");
+  }
   const declared = incidentStates(incidents);
   for (const c of COMPONENTS) states[c] = worse(states[c], declared[c]);
   return states;
