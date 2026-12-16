@@ -93,6 +93,11 @@
         .tagpill { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; padding: 0.1rem 0.5rem; border-radius: 99px; background: var(--primary-blue); color: #fff; }
         .tagpill.new { background: var(--accent-green); color: #0b111e; }
         .tagpill.heads-up { background: var(--accent-amber); color: #0b111e; }
+        .tagpill.maintenance { background: #64748b; }
+        .tagpill.incident { background: var(--accent-red); }
+        .tagpill.event { background: #a855f7; }
+        .tagpill.tips { background: #14b8a6; color: #0b111e; }
+        .tagpill.christmas { background: #dc2626; }
         .session { font-variant-numeric: tabular-nums; font-size: 0.85rem; color: var(--text-muted); padding: 0.25rem 0.7rem; border: 1px solid var(--card-border); border-radius: 99px; }
         .session.soon { color: #0b111e; background: var(--accent-amber); border-color: var(--accent-amber); font-weight: 600; }
         .session.over { color: #fff; background: var(--accent-red); border-color: var(--accent-red); font-weight: 600; }
@@ -219,6 +224,11 @@
                         <option value="new">New</option>
                         <option value="fixed">Fixed</option>
                         <option value="heads-up">Heads up</option>
+                        <option value="maintenance">Maintenance</option>
+                        <option value="incident">Incident</option>
+                        <option value="event">Event</option>
+                        <option value="tips">Tips</option>
+                        <option value="christmas">Christmas (not about the bot)</option>
                     </select>
                     <label for="n-body">Message <span id="n-count"></span></label>
                     <textarea id="n-body" maxlength="6000" required></textarea>
@@ -305,6 +315,24 @@
                 <div class="row">
                     <button class="btn warnbtn" id="m-toggle" type="button">Turn on</button>
                     <span class="small" id="m-status" role="status"></span>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>Bot status text</h2>
+                <p class="small" id="a-state">Loading…</p>
+                <div class="row">
+                    <select id="a-kind" aria-label="Kind of status">
+                        <option value="listening">Listening to</option>
+                        <option value="playing">Playing</option>
+                        <option value="watching">Watching</option>
+                    </select>
+                    <input type="text" id="a-text" maxlength="60" placeholder="for example: Christmas Radio FM 📻" style="flex:1; min-width:12rem">
+                </div>
+                <p class="small" style="margin-top:0.5rem">Up to 60 characters, no links or @ mentions. Maintenance mode always wins while it is on. Leave it empty and press Set to go back to the normal status.</p>
+                <div class="row">
+                    <button class="btn" id="a-set" type="button">Set status</button>
+                    <span class="small" id="a-status" role="status"></span>
                 </div>
             </div>
 
@@ -558,6 +586,7 @@
         filterServers();
         $("dot-activity").hidden = !s.errors.length;
         setMaintenance(data.maintenance);
+        setActivity(data.activity);
 
         var pending = $("pending");
         pending.textContent = "";
@@ -571,6 +600,8 @@
                 else if (c.type === "rejoin") line = c.all ? "Rejoin voice in all servers" : "Rejoin voice in " + c.guild_id;
                 else if (c.type === "access_request") line = "Access request for " + c.guild_id;
                 else if (c.type === "set_helpers") line = "Helper " + c.op + " in " + c.guild_id;
+                else if (c.type === "set_activity") line = c.text ? "Bot status: " + c.kind + " " + c.text : "Bot status: back to normal";
+                else if (c.type === "reminder_signup") line = "Reminder prompt for " + c.by;
                 else if (c.type === "set_settings") line = "Settings change in " + c.guild_id + " (by " + c.by + ")";
                 else line = c.guild_id + " → " + (names[c.station] || c.station) + " (by " + c.by + ")";
                 pending.appendChild(el("div", "", line));
@@ -682,7 +713,7 @@
     var editingId = null;
     var editingPost = null;
     var newsStarted = false;
-    var LABELS = { "new": "New", "fixed": "Fixed", "heads-up": "Heads up" };
+    var LABELS = { "new": "New", "fixed": "Fixed", "heads-up": "Heads up", "maintenance": "Maintenance", "incident": "Incident", "event": "Event", "tips": "Tips", "christmas": "Christmas" };
     var BODY_MAX = 6000;
     try { $("n-zone").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { $("n-zone").textContent = "this browser's time zone"; }
 
@@ -784,12 +815,13 @@
         var draft = readDraft();
         $("n-title").value = draft && typeof draft.title === "string" ? draft.title.slice(0, 100) : "";
         $("n-body").value = draft && typeof draft.body === "string" ? draft.body.slice(0, BODY_MAX) : "";
-        $("n-tag").value = draft && ["new", "fixed", "heads-up"].indexOf(draft.tag) >= 0 ? draft.tag : "new";
+        $("n-tag").value = draft && Object.keys(LABELS).indexOf(draft.tag) >= 0 ? draft.tag : "new";
         $("n-sched").checked = false;
         $("n-when").value = "";
         $("n-ann").checked = true;
         $("n-upd").checked = true;
         updateCount();
+        if ($("n-tag").value === "christmas") $("n-ann").checked = false;
         updatePreview();
         refreshForm();
     }
@@ -925,6 +957,10 @@
     $("n-now").addEventListener("click", function () { submitNews(true); });
     $("n-cancel").addEventListener("click", function () { resetForm(); newsStatus(""); });
     $("n-body").addEventListener("input", function () { updateCount(); updatePreview(); });
+    $("n-tag").addEventListener("change", function () {
+        // festive posts that are not about the bot are not announced in Discord unless you tick it
+        if (!editingId) $("n-ann").checked = $("n-tag").value !== "christmas";
+    });
     $("n-sched").addEventListener("change", function () {
         if ($("n-sched").checked && !$("n-when").value) {
             var d = new Date(Date.now() + 3600000);   // start the picker an hour from now, on the next whole 5 minutes
@@ -1179,6 +1215,21 @@
             setMaintenance(res.data.maintenance);
             $("m-status").textContent = turnOn ? "On. The pop-up is live; the bot switches within 30 seconds." : "Off. The pop-up is gone; the bot switches back within 30 seconds.";
             $("m-status").className = "small ok";
+        });
+    });
+    function setActivity(a) {
+        $("a-state").textContent = a && a.text ? "Showing: " + a.kind + " \u201c" + a.text + "\u201d." : "Using the normal status.";
+        if (a && a.text && document.activeElement !== $("a-text") && !$("a-text").value) { $("a-kind").value = a.kind; $("a-text").value = a.text; }
+    }
+    $("a-set").addEventListener("click", function () {
+        $("a-set").disabled = true;
+        $("a-status").textContent = "Saving…"; $("a-status").className = "small";
+        adminPost("/admin/activity", { kind: $("a-kind").value, text: $("a-text").value }).then(function (res) {
+            $("a-set").disabled = false;
+            if (!res.ok) { $("a-status").textContent = failText(res); $("a-status").className = "small bad"; return; }
+            setActivity(res.data.activity);
+            $("a-status").textContent = "Saved. The bot changes within 30 seconds.";
+            $("a-status").className = "small ok";
         });
     });
     confirmClick($("rejoin-all"), "Rejoin all servers", "Really rejoin all? Click again", function () {

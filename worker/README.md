@@ -20,3 +20,7 @@ Check it: `curl https://frostytunes-stats.<you>.workers.dev/stats` should show t
 ## Notes
 - Writes happen every 15 minutes (about 96 a day), well under Cloudflare's free KV limit of 1,000 writes a day.
 - Only `https://frostytunes.com` and `https://www.frostytunes.com` may read it from a browser.
+
+## Optional switches
+
+- `REMINDERS=on` (plain variable, not a secret): shows "Remind me to return" on the dashboard and lets the Worker queue the sign-up message. Set it in October, together with `REMINDERS=on` in the bot's `.env`. Leave it unset the rest of the year.

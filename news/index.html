@@ -25,6 +25,11 @@
             --tag-new: #10b981;
             --tag-fixed: #0088ff;
             --tag-heads-up: #f59e0b;
+            --tag-maintenance: #64748b;
+            --tag-incident: #ef4444;
+            --tag-event: #a855f7;
+            --tag-tips: #14b8a6;
+            --tag-christmas: #dc2626;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
@@ -51,6 +56,16 @@
         .tag.new { background: var(--tag-new); }
         .tag.fixed { background: var(--tag-fixed); color: #fff; }
         .tag.heads-up { background: var(--tag-heads-up); }
+        .tag.maintenance { background: var(--tag-maintenance); color: #fff; }
+        .tag.incident { background: var(--tag-incident); color: #fff; }
+        .tag.event { background: var(--tag-event); color: #fff; }
+        .tag.tips { background: var(--tag-tips); }
+        .tag.christmas { background: var(--tag-christmas); color: #fff; }
+        .filters[hidden] { display: none; }
+        .filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.25rem; }
+        .filters button { font: inherit; font-size: 0.85rem; color: var(--text-muted); background: transparent; border: 1px solid var(--card-border); border-radius: 99px; padding: 0.25rem 0.85rem; cursor: pointer; }
+        .filters button:hover { background: rgba(255,255,255,0.08); color: var(--text-light); }
+        .filters button[aria-pressed="true"] { background: var(--primary-blue); border-color: var(--primary-blue); color: #fff; }
         .date { color: var(--text-muted); font-size: 0.85rem; }
         .post h2 { font-size: 1.25rem; margin-bottom: 0.4rem; overflow-wrap: anywhere; }
         .post.pointed { border-color: var(--primary-blue); box-shadow: 0 0 0 2px rgba(0, 136, 255, 0.35); }
@@ -71,6 +86,7 @@
     <main>
         <h1>News</h1>
         <p class="sub">What's new with Frosty Tunes.</p>
+        <div id="filters" class="filters" role="group" aria-label="Filter by category" hidden></div>
         <div id="posts" aria-live="polite"><p class="state">Loading…</p></div>
     </main>
 
@@ -84,8 +100,11 @@
 (function () {
     "use strict";
     var API = "https://api.frostytunes.com";
-    var LABELS = { "new": "New", "fixed": "Fixed", "heads-up": "Heads up" };
+    var LABELS = { "new": "New", "fixed": "Fixed", "heads-up": "Heads up", "maintenance": "Maintenance", "incident": "Incident", "event": "Event", "tips": "Tips", "christmas": "Christmas" };
     var box = document.getElementById("posts");
+    var filterBox = document.getElementById("filters");
+    var allPosts = [];
+    var activeTag = "";
 
     function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -100,10 +119,28 @@
         return d.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
     }
 
-    function render(posts) {
+    // One button per category that has posts, plus "All". Only shown when there is more than one category.
+    function buildFilters() {
+        filterBox.textContent = "";
+        var seen = {};
+        allPosts.forEach(function (p) { if (LABELS[p.tag]) seen[p.tag] = true; });
+        var tags = Object.keys(LABELS).filter(function (t) { return seen[t]; });
+        if (tags.length < 2) { filterBox.hidden = true; return; }
+        filterBox.hidden = false;
+        [""].concat(tags).forEach(function (t) {
+            var b = el("button", "", t ? LABELS[t] : "All");
+            b.type = "button";
+            b.setAttribute("aria-pressed", t === activeTag ? "true" : "false");
+            b.addEventListener("click", function () { activeTag = t; buildFilters(); render(); });
+            filterBox.appendChild(b);
+        });
+    }
+
+    function render() {
+        var posts = activeTag ? allPosts.filter(function (p) { return p.tag === activeTag; }) : allPosts;
         box.textContent = "";
         if (!posts.length) {
-            box.appendChild(el("p", "state", "No updates yet. Check back soon!"));
+            box.appendChild(el("p", "state", allPosts.length ? "No posts in this category yet." : "No updates yet. Check back soon!"));
             return;
         }
         posts.forEach(function (p) {
@@ -138,7 +175,9 @@
         if (!r.ok) throw new Error("bad status");
         return r.json();
     }).then(function (data) {
-        render(Array.isArray(data.posts) ? data.posts : []);
+        allPosts = Array.isArray(data.posts) ? data.posts : [];
+        buildFilters();
+        render();
     }).catch(function () {
         box.textContent = "";
         box.appendChild(el("p", "state", "Could not load the news right now. Please try again in a minute."));
