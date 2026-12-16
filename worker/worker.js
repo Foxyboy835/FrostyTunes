@@ -1,4 +1,4 @@
-// Frosty Tunes Worker v4.7 (Cloudflare Worker)
+// Frosty Tunes Worker v4.8 (Cloudflare Worker)
 //
 // Public (as before):
 //   GET  /stats                 latest counts-only snapshot for the website
@@ -69,7 +69,7 @@ const MAX_GUILDS = 500;
 const COOKIE = "ft_session";
 const STATE_COOKIE = "ft_state";
 const MAX_NEWS_POSTS = 50;
-const NEWS_TAGS = ["new", "fixed", "heads-up"];
+const NEWS_TAGS = ["new", "fixed", "heads-up", "maintenance", "incident", "event", "tips", "christmas"];
 const NEWS_TITLE_MAX = 100;
 const NEWS_BODY_MAX = 6000;
 const MAX_SCHEDULE_DAYS = 366;
@@ -559,6 +559,7 @@ async function handleMe(request, env) {
       id: session.data.id,
       username: session.data.username,
       is_owner: isOwner(session, env),
+      reminders: env.REMINDERS === "on",   // the dashboard only shows "Remind me to return" when this is switched on
       session_seconds_left: secondsLeft(session),
       stations: status ? status.stations : [],
       guilds,
@@ -752,7 +753,68 @@ async function handleAdminStatus(request, env) {
   const queue = (await env.STATS.get("cmds", "json")) || {};
   const maintenance = await readMaintenance(env);
   const access = await readAccess(env);
-  return json({ status, pending: visibleCommands(queue), session_seconds_left: secondsLeft(session), maintenance, access }, 200, request);
+  const activity = await readActivity(env);
+  return json({ status, pending: visibleCommands(queue), session_seconds_left: secondsLeft(session), maintenance, access, activity }, 200, request);
+}
+
+// ---------- "remind me to return" (any logged-in person) ----------
+
+const REMINDER_COOLDOWN_MS = 60 * 60 * 1000;
+
+async function handleReminderSignup(request, env) {
+  if (!sameSiteWrite(request)) return json({ error: "forbidden" }, 403, request);
+  if (env.REMINDERS !== "on") return json({ error: "Reminders are not open right now." }, 404, request);
+  const session = await getSession(request, env);
+  if (!session) return json({ error: "not logged in" }, 401, request);
+  const now = Date.now();
+  if (now - (session.data.last_reminder || 0) < REMINDER_COOLDOWN_MS) {
+    return json({ error: "A message was just sent. Check your direct messages from Frosty Tunes." }, 429, request);
+  }
+  // the bot sends this person ONE direct message with Yes / No buttons; nothing is saved until they press Yes
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  const command = { id: randomToken(8), type: "reminder_signup", by: session.data.id, at: new Date(now).toISOString() };
+  queue[`reminder:${session.data.id}`] = command;
+  await env.STATS.put("cmds", JSON.stringify(queue));
+  session.data.last_reminder = now;
+  session.data.expires = now + SESSION_SECONDS * 1000;
+  await env.STATS.put(session.key, JSON.stringify(session.data), { expirationTtl: SESSION_SECONDS });
+  return json({ ok: true, queued: command.id }, 200, request);
+}
+
+// ---------- the bot's custom status (owner) ----------
+
+const ACTIVITY_KINDS = ["playing", "listening", "watching"];
+const ACTIVITY_MAX = 60;
+const ACTIVITY_BAD = /(https?:|www\.|discord\.gg|discord\.com\/invite|[@<>`]|\.(com|net|org|gg|io)\b)/i;
+
+async function readActivity(env) {
+  const a = await env.STATS.get("activity", "json");
+  return a && ACTIVITY_KINDS.includes(a.kind) && typeof a.text === "string" ? { kind: a.kind, text: a.text } : null;
+}
+
+async function handleActivitySet(request, env) {
+  const gate = await requireOwner(request, env, { write: true });
+  if (gate.response) return gate.response;
+  const parsed = await readBody(request);
+  if (parsed.error) return json({ error: parsed.error }, parsed.status, request);
+  const body = parsed.body || {};
+  const clear = body.text === undefined || body.text === null || String(body.text).trim() === "";
+  let kind = "";
+  let textValue = "";
+  if (!clear) {
+    textValue = String(body.text).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+    kind = String(body.kind || "").toLowerCase();
+    if (!ACTIVITY_KINDS.includes(kind)) return json({ error: "pick playing, listening or watching" }, 400, request);
+    if (!textValue || textValue.length > ACTIVITY_MAX) return json({ error: `the text must be 1 to ${ACTIVITY_MAX} characters` }, 400, request);
+    if (ACTIVITY_BAD.test(textValue)) return json({ error: "no links, mentions or markup in the status" }, 400, request);
+  }
+  const now = Date.now();
+  if (clear) await env.STATS.delete("activity");
+  else await env.STATS.put("activity", JSON.stringify({ kind, text: textValue }));
+  const queue = (await env.STATS.get("cmds", "json")) || {};
+  queue.activity = { id: randomToken(8), type: "set_activity", kind, text: clear ? "" : textValue, by: gate.session.data.id, at: new Date(now).toISOString() };
+  await env.STATS.put("cmds", JSON.stringify(queue));
+  return json({ ok: true, activity: clear ? null : { kind, text: textValue } }, 200, request);
 }
 
 // ---------- maintenance + rejoin (owner) ----------
@@ -868,7 +930,7 @@ function cleanNews(body, now) {
   const title = text(body.title, NEWS_TITLE_MAX).trim();
   const message = text(body.body, NEWS_BODY_MAX).trim();
   const tag = NEWS_TAGS.includes(body.tag) ? body.tag : null;
-  if (!title || !message || !tag) return { error: "needs a title, a message and a tag (new, fixed or heads-up)" };
+  if (!title || !message || !tag) return { error: "needs a title, a message and a tag (new, fixed, heads-up, maintenance, incident, event, tips or christmas)" };
 
   let publishAt;
   if (body.publish_at === null || body.publish_at === "") {
@@ -1357,6 +1419,14 @@ export default {
       if (path === "/maintenance" && request.method === "GET") return await handleMaintenanceGet(request, env);
       if (path === "/admin/maintenance" && request.method === "POST") return await handleMaintenanceSet(request, env);
       if (path === "/admin/rejoin" && request.method === "POST") return await handleRejoin(request, env);
+      if (path === "/admin/activity" && request.method === "POST") {
+        if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
+        return await handleActivitySet(request, env);
+      }
+      if (path === "/reminder" && request.method === "POST") {
+        if (!onApiHost(request)) return json({ error: "use the api address" }, 400, request);
+        return await handleReminderSignup(request, env);
+      }
       if (path === "/admin/reload" && request.method === "POST") return await handleReload(request, env);
       const helpersMatch = path.match(/^\/guild\/([0-9]+)\/helpers$/);
       if (helpersMatch && request.method === "POST") {
