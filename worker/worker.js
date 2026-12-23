@@ -1,4 +1,6 @@
-// Frosty Tunes Worker v4.8 (Cloudflare Worker)
+// Frosty Tunes Worker v4.9 (Cloudflare Worker)
+// v4.9: owner-only test switches on /guild/:id/settings: idle_sleep, hibernate {year, month, day} and wake.
+//       The bot reports idle_sleep, hibernating and wake_at per server. Nobody but OWNER_ID can send them yet.
 //
 // Public (as before):
 //   GET  /stats                 latest counts-only snapshot for the website
@@ -18,7 +20,7 @@
 // Logged-in users:
 //   GET  /me                          who they are + the servers they manage that the bot is in
 //   POST /guild/:id/station {station}  queue a station change for one of those servers
-//   POST /guild/:id/settings {nightly_refresh?, station_lock?}  queue a settings change (booleans) for one of those servers
+//   POST /guild/:id/settings {station_lock?, volume?, allowed_stations?, advent_mode?, and (bot owner only, testing) idle_sleep?, hibernate? {year, month, day}, wake?}  queue a settings change
 //   POST /guild/:id/helpers {op: add|remove, user_id}  the server's OWNER adds or removes a helper (helpers can change everything else)
 // A user may use /guild/:id/station and /settings for a server when they manage it, are a helper there, or (the bot owner only)
 // have an approved hour for it. /me lists every such server with an "access" field.
@@ -239,6 +241,9 @@ function sanitizeStatus(body) {
       fallback: Boolean(g.fallback),
       nightly_refresh: g.nightly_refresh !== false,   // on unless the server turned it off
       station_lock: g.station_lock === true,
+      idle_sleep: g.idle_sleep === true,
+      hibernating: g.hibernating === true,
+      wake_at: g.hibernating === true && Number.isFinite(g.wake_at) ? g.wake_at : null,   // epoch seconds
       volume: Number.isInteger(g.volume) ? Math.max(5, Math.min(100, g.volume)) : 100,
       blocked_stations: (Array.isArray(g.blocked_stations) ? g.blocked_stations : [])
         .slice(0, MAX_STATIONS)
@@ -545,6 +550,9 @@ async function handleMe(request, env) {
               ? {
                   nightly_refresh: waiting.nightly_refresh,
                   station_lock: waiting.station_lock,
+                  idle_sleep: waiting.idle_sleep,
+                  hibernate: waiting.hibernate,
+                  wake: waiting.wake,
                   volume: waiting.volume,
                   allowed_stations: waiting.allowed_stations,
                   advent_mode: waiting.advent_mode,
@@ -631,6 +639,31 @@ async function handleSetSettings(request, env, guildId) {
   const change = {};
   if (typeof body.nightly_refresh === "boolean") change.nightly_refresh = body.nightly_refresh;
   if (typeof body.station_lock === "boolean") change.station_lock = body.station_lock;
+
+  // Test switches (owner only for now): idle sleep, and hibernate / wake with the same month-day-year picker as /hibernate
+  if (body.idle_sleep !== undefined || body.hibernate !== undefined || body.wake !== undefined) {
+    if (!isOwner(session, env)) return json({ error: "these switches are still being tested" }, 403, request);
+    const here = status.guilds.find((g) => g.id === guildId);
+    if (body.idle_sleep !== undefined) {
+      if (typeof body.idle_sleep !== "boolean") return json({ error: "idle sleep must be on or off" }, 400, request);
+      change.idle_sleep = body.idle_sleep;
+    }
+    if (body.hibernate !== undefined && body.wake !== undefined) return json({ error: "pick hibernate or wake, not both" }, 400, request);
+    if (body.hibernate !== undefined) {
+      const h = body.hibernate;
+      if (!h || !Number.isInteger(h.year) || !Number.isInteger(h.month) || !Number.isInteger(h.day) ||
+          h.month < 1 || h.month > 12 || h.day < 1 || h.day > 31 || h.year < 2026 || h.year > 2100) {
+        return json({ error: "pick a month, day and year" }, 400, request);
+      }
+      if (here && here.hibernating) return json({ error: "this server is already hibernating, wake it first" }, 409, request);
+      change.hibernate = { year: h.year, month: h.month, day: h.day };
+    }
+    if (body.wake !== undefined) {
+      if (body.wake !== true) return json({ error: "wake must be true" }, 400, request);
+      if (here && !here.hibernating) return json({ error: "this server is not hibernating" }, 409, request);
+      change.wake = true;
+    }
+  }
   if (body.volume !== undefined) {
     if (!Number.isInteger(body.volume) || body.volume < 5 || body.volume > 100) return json({ error: "volume must be 5 to 100" }, 400, request);
     change.volume = body.volume;
@@ -657,12 +690,20 @@ async function handleSetSettings(request, env, guildId) {
   const queue = (await env.STATS.get("cmds", "json")) || {};
   const key = `settings:${guildId}`;
   const waiting = queue[key] && queue[key].type === "set_settings" ? queue[key] : {};
+  const carry = {   // test switches already waiting; hibernate and wake cancel each other
+    ...(typeof waiting.idle_sleep === "boolean" ? { idle_sleep: waiting.idle_sleep } : {}),
+    ...(waiting.hibernate && typeof waiting.hibernate === "object" ? { hibernate: waiting.hibernate } : {}),
+    ...(waiting.wake === true ? { wake: true } : {}),
+  };
+  if (change.hibernate) delete carry.wake;
+  if (change.wake) delete carry.hibernate;
   const command = {
     id: randomToken(8),
     type: "set_settings",
     guild_id: guildId,
     ...(typeof waiting.nightly_refresh === "boolean" ? { nightly_refresh: waiting.nightly_refresh } : {}),
     ...(typeof waiting.station_lock === "boolean" ? { station_lock: waiting.station_lock } : {}),
+    ...carry,
     ...(Number.isInteger(waiting.volume) ? { volume: waiting.volume } : {}),
     ...(Array.isArray(waiting.allowed_stations) ? { allowed_stations: waiting.allowed_stations } : {}),
     ...(ADVENT_MODES.includes(waiting.advent_mode) ? { advent_mode: waiting.advent_mode } : {}),
