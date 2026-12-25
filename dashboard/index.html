@@ -676,17 +676,18 @@
         switches.appendChild(swMsg);
         sw.appendChild(switches);
         wrap.appendChild(sw);
-        if (me && me.is_owner === true) wrap.appendChild(renderTestSwitches(g, panel));
+        wrap.appendChild(renderSleepControls(g, panel));
         wrap.appendChild(renderHelpers(g));
         return wrap;
     }
 
-    // Testing: idle sleep and hibernation. Only the bot's owner sees this section; the Worker and the bot refuse everyone else too.
-    function renderTestSwitches(g, panel) {
+    // Sleep options: idle sleep (anyone with access) and hibernation (people who manage the server, like /hibernate).
+    // The Worker and the bot enforce the same rule, so hiding the controls here is only for tidiness.
+    function renderSleepControls(g, panel) {
         var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
         var TZ = "America/Toronto";
-        var box = section("Testing (only you can see this)",
-            "Idle sleep and hibernation are still being tested. Hibernation follows the same rules as /hibernate: the wake date has to be tomorrow or later and within a year, and Frosty Tunes wakes at 9:00 AM Toronto time.");
+        var box = section("Sleep options",
+            "Choose how Frosty Tunes rests in this server. Both are optional, and both are off until you turn them on.");
         var msg = el("div", "msg");
 
         // idle sleep (beta): per-server opt-in; it only acts while IDLE_SLEEP is on in the bot's .env
@@ -696,7 +697,7 @@
         input.checked = Boolean(pendingOr(g, "idle_sleep", false));
         var text = el("span", "stext");
         text.appendChild(el("strong", null, "Idle sleep (beta)"));
-        text.appendChild(el("span", "small", "After nobody has listened for a while (30 minutes by default) Frosty Tunes leaves the voice channel, and rejoins when someone joins. It does nothing unless IDLE_SLEEP is on in the bot's .env."));
+        text.appendChild(el("span", "small", "When nobody has listened for 30 minutes, Frosty Tunes leaves the voice channel to rest, and comes back by itself when someone joins. This is a beta feature."));
         label.appendChild(input);
         label.appendChild(el("span", "track"));
         label.appendChild(text);
@@ -715,6 +716,12 @@
         var pendingHib = ps.hibernate && typeof ps.hibernate === "object" ? ps.hibernate : null;
         var sleeping = ps.wake === true ? false : (pendingHib ? true : g.hibernating === true);
         var hib = el("div", "controls");
+        if (g.access === "helper") {
+            box.appendChild(el("p", "small", "Only people who manage this server can hibernate it."));
+            box.appendChild(msg);
+            return box;
+        }
+        box.appendChild(el("p", "small", "Hibernate: Frosty Tunes leaves the voice channel, ignores commands and keeps your settings, then wakes up on the date you pick at 9:00 AM Toronto time. The date has to be tomorrow or later and within a year. You can wake it early."));
         if (sleeping) {
             var until = pendingHib
                 ? pretty(pendingHib.year, pendingHib.month, pendingHib.day)

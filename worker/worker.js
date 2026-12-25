@@ -1,6 +1,6 @@
 // Frosty Tunes Worker v4.9 (Cloudflare Worker)
-// v4.9: owner-only test switches on /guild/:id/settings: idle_sleep, hibernate {year, month, day} and wake.
-//       The bot reports idle_sleep, hibernating and wake_at per server. Nobody but OWNER_ID can send them yet.
+// v4.9: sleep switches on /guild/:id/settings: idle_sleep (anyone with access), hibernate {year, month, day} and wake
+//       (managers only, not helpers). The bot reports idle_sleep, hibernating and wake_at per server.
 //
 // Public (as before):
 //   GET  /stats                 latest counts-only snapshot for the website
@@ -20,7 +20,7 @@
 // Logged-in users:
 //   GET  /me                          who they are + the servers they manage that the bot is in
 //   POST /guild/:id/station {station}  queue a station change for one of those servers
-//   POST /guild/:id/settings {station_lock?, volume?, allowed_stations?, advent_mode?, and (bot owner only, testing) idle_sleep?, hibernate? {year, month, day}, wake?}  queue a settings change
+//   POST /guild/:id/settings {station_lock?, volume?, allowed_stations?, advent_mode?, idle_sleep?, hibernate? {year, month, day}, wake?}  queue a settings change
 //   POST /guild/:id/helpers {op: add|remove, user_id}  the server's OWNER adds or removes a helper (helpers can change everything else)
 // A user may use /guild/:id/station and /settings for a server when they manage it, are a helper there, or (the bot owner only)
 // have an approved hour for it. /me lists every such server with an "access" field.
@@ -627,7 +627,8 @@ async function handleSetSettings(request, env, guildId) {
   const session = await getSession(request, env);
   if (!session) return json({ error: "not logged in" }, 401, request);
   if (!isSnowflake(guildId)) return json({ error: "bad server" }, 400, request);
-  if (!guildAccess(session, env, await readAccess(env), guildId)) return json({ error: "you do not manage that server" }, 403, request);
+  const accessLevel = guildAccess(session, env, await readAccess(env), guildId);
+  if (!accessLevel) return json({ error: "you do not manage that server" }, 403, request);
   const status = await env.STATS.get("admin:status", "json");
   if (!status || !status.guilds.some((g) => g.id === guildId)) {
     return json({ error: "the bot is not in that server" }, 404, request);
@@ -640,10 +641,13 @@ async function handleSetSettings(request, env, guildId) {
   if (typeof body.nightly_refresh === "boolean") change.nightly_refresh = body.nightly_refresh;
   if (typeof body.station_lock === "boolean") change.station_lock = body.station_lock;
 
-  // Test switches (owner only for now): idle sleep, and hibernate / wake with the same month-day-year picker as /hibernate
+  // Sleep switches: idle sleep (anyone with access, including helpers) and hibernate / wake with the same
+  // month-day-year picker as /hibernate (people who manage the server, like the slash command, and the bot owner on an approved hour)
   if (body.idle_sleep !== undefined || body.hibernate !== undefined || body.wake !== undefined) {
-    if (!isOwner(session, env)) return json({ error: "these switches are still being tested" }, 403, request);
     const here = status.guilds.find((g) => g.id === guildId);
+    if ((body.hibernate !== undefined || body.wake !== undefined) && accessLevel === "helper") {
+      return json({ error: "only people who manage this server can hibernate it" }, 403, request);
+    }
     if (body.idle_sleep !== undefined) {
       if (typeof body.idle_sleep !== "boolean") return json({ error: "idle sleep must be on or off" }, 400, request);
       change.idle_sleep = body.idle_sleep;
