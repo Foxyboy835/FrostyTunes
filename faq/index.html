@@ -8,9 +8,9 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <title>FAQ | Frosty Tunes</title>
-    <meta name="description" content="Answers to common questions about the Frosty Tunes Discord radio bot: setup, stations, the station lock, nightly refresh and troubleshooting.">
+    <meta name="description" content="Answers to common questions about the Frosty Tunes Discord radio bot: setup, stations, the station lock, hibernate and troubleshooting.">
     <meta property="og:title" content="FAQ | Frosty Tunes">
-    <meta property="og:description" content="Answers to common questions about the Frosty Tunes Discord radio bot: setup, stations, the station lock, nightly refresh and troubleshooting.">
+    <meta property="og:description" content="Answers to common questions about the Frosty Tunes Discord radio bot: setup, stations, the station lock, hibernate and troubleshooting.">
     <meta property="og:type" content="website">
     <meta property="og:image" content="https://frostytunes.com/logo.png">
     <meta name="twitter:card" content="summary">
@@ -42,14 +42,17 @@
 <details><summary>What is the fallback audio?</summary>
 <p>Sometimes a station goes offline for a while. Instead of leaving silence, Frosty Tunes plays a temporary fallback track and keeps checking. When the station is back, it switches over by itself. You do not need to do anything.</p>
 </details>
-<details><summary>What is the nightly refresh?</summary>
-<p>Every night at 3:00 AM Toronto time, Frosty Tunes gives each stream a fresh start by leaving and rejoining voice. This keeps the audio reliable, and you may notice a short gap. Server managers can turn it off for their own server on the <a href="/dashboard/">dashboard</a>.</p>
+<details><summary>Does Frosty Tunes still do a nightly refresh?</summary>
+<p>No. The 3:00 AM refresh was retired in version 1.7.0, so Frosty Tunes no longer leaves and rejoins voice in the middle of the night. If it has been alone in a voice channel for a few hours and someone joins, it gives the connection a quick fresh start instead, so the music is there when they arrive. You can also use <code>/refresh</code> any time.</p>
+</details>
+<details><summary>Can I pause Frosty Tunes in my server?</summary>
+<p>Yes. People with <strong>Manage Server</strong> can use <code>/hibernate</code> and pick a date (month, day and year). Frosty Tunes leaves the voice channel, keeps your settings, ignores commands, and wakes up by itself at 9:00 AM Toronto time on that day, rejoining its channel. Use <code>/wake</code> to wake it early. If you remove the bot while it sleeps, its settings are deleted, unless you used <code>/keepsettings</code> first.</p>
 </details>
 <details><summary>Can I stop people changing the station?</summary>
 <p>Yes. On the <a href="/dashboard/">dashboard</a>, turn on <strong>Lock the station</strong> for your server. Then only people with <strong>Manage Server</strong> can change the station with <code>/tune</code>. The temporary fallback audio still plays if a station has a problem.</p>
 </details>
 <details><summary>Who can use the dashboard?</summary>
-<p>Anyone who logs in with Discord and has <strong>Manage Server</strong> in a server that has Frosty Tunes. You can change the station, lock it, and switch the nightly refresh on or off. Your login lasts one hour, then you log in again. See the <a href="/privacy.html">Privacy Policy</a> for exactly what is stored.</p>
+<p>Anyone who logs in with Discord and has <strong>Manage Server</strong> in a server that has Frosty Tunes. You can change the station, lock it, and change the volume and which stations are allowed. Your login lasts one hour, then you log in again. See the <a href="/privacy.html">Privacy Policy</a> for exactly what is stored.</p>
 </details>
 <details><summary>Which stations are available?</summary>
 <p>Type <code>/tune</code> in your server to see the current list. It includes festive stations such as Christmas Radio FM, Santa Radio and Jazz Christmas, and we add more over time.</p>
@@ -58,7 +61,7 @@
 <p>We would love to hear your ideas. Share the station name and its website in our <a href="https://discord.gg/Gpg2RRKm7b" target="_blank" rel="noopener noreferrer">Support server</a>. Stations are run by other people, so we check that they work before adding them.</p>
 </details>
 <details><summary>Does Frosty Tunes see or save who is listening?</summary>
-<p>No. It saves only your server ID, the voice channel and station, and your station lock and nightly refresh choices, so it can rejoin after a restart. It does not store messages, voice audio, or member information. Read the full details in the <a href="/privacy.html">Privacy Policy</a>.</p>
+<p>No. It saves only your server ID, the voice channel and station, and your server settings (such as the station lock), so it can rejoin after a restart. It does not store messages, voice audio, or member information. Read the full details in the <a href="/privacy.html">Privacy Policy</a>.</p>
 </details>
 <details><summary>Why is <code>/track</code> missing?</summary>
 <p>The Santa tracker is only offered in December. It comes back every year on December 1st.</p>
