@@ -74,6 +74,10 @@
             border: 1px solid var(--card-border); border-radius: 10px; padding: 0.5rem 0.7rem; min-width: 220px; max-width: 100%;
         }
         select option { color: #0b111e; }
+        input[type=number] {
+            font: inherit; color: var(--text-light); background: rgba(255,255,255,0.08);
+            border: 1px solid var(--card-border); border-radius: 10px; padding: 0.5rem 0.7rem;
+        }
         .msg { font-size: 0.9rem; margin-top: 0.5rem; width: 100%; }
         .ok { color: var(--accent-green); }
         .bad { color: var(--accent-red); }
@@ -672,8 +676,124 @@
         switches.appendChild(swMsg);
         sw.appendChild(switches);
         wrap.appendChild(sw);
+        wrap.appendChild(renderSleepControls(g, panel));
         wrap.appendChild(renderHelpers(g));
         return wrap;
+    }
+
+    // Sleep options: idle sleep (anyone with access) and hibernation (people who manage the server, like /hibernate).
+    // The Worker and the bot enforce the same rule, so hiding the controls here is only for tidiness.
+    function renderSleepControls(g, panel) {
+        var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+        var TZ = "America/Toronto";
+        var box = section("Sleep options",
+            "Choose how Frosty Tunes rests in this server. Both are optional, and both are off until you turn them on.");
+        var msg = el("div", "msg");
+
+        // idle sleep (beta): per-server opt-in; it only acts while IDLE_SLEEP is on in the bot's .env
+        var label = el("label", "switch");
+        var input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = Boolean(pendingOr(g, "idle_sleep", false));
+        var text = el("span", "stext");
+        text.appendChild(el("strong", null, "Idle sleep (beta)"));
+        text.appendChild(el("span", "small", "When nobody has listened for 30 minutes, Frosty Tunes leaves the voice channel to rest, and comes back by itself when someone joins. This is a beta feature."));
+        label.appendChild(input);
+        label.appendChild(el("span", "track"));
+        label.appendChild(text);
+        input.addEventListener("change", function () {
+            var wanted = input.checked;
+            saveSettings(g, { idle_sleep: wanted }, msg, panel, null, function () { input.checked = !wanted; });
+        });
+        var switches = el("div", "switches dx-plain");
+        switches.appendChild(label);
+        box.appendChild(switches);
+
+        // hibernation: pick a wake date, or wake now
+        function torontoDay(date) { return date.toLocaleDateString("en-CA", { timeZone: TZ }); }   // YYYY-MM-DD
+        function pretty(y, m, d) { return MONTHS[m - 1] + " " + d + ", " + y; }
+        var ps = g.pending_settings || {};
+        var pendingHib = ps.hibernate && typeof ps.hibernate === "object" ? ps.hibernate : null;
+        var sleeping = ps.wake === true ? false : (pendingHib ? true : g.hibernating === true);
+        var hib = el("div", "controls");
+        if (g.access === "helper") {
+            box.appendChild(el("p", "small", "Only people who manage this server can hibernate it."));
+            box.appendChild(msg);
+            return box;
+        }
+        box.appendChild(el("p", "small", "Hibernate: Frosty Tunes leaves the voice channel, ignores commands and keeps your settings, then wakes up on the date you pick at 9:00 AM Toronto time. The date has to be tomorrow or later and within a year. You can wake it early."));
+        if (sleeping) {
+            var until = pendingHib
+                ? pretty(pendingHib.year, pendingHib.month, pendingHib.day)
+                : (g.wake_at ? new Date(g.wake_at * 1000).toLocaleDateString("en-US", { timeZone: TZ, month: "long", day: "numeric", year: "numeric" }) : "");
+            var waiting = pendingHib && g.hibernating !== true ? " (waiting for the bot to apply it)" : "";
+            hib.appendChild(el("span", null, "\uD83D\uDE34 Hibernating" + (until ? " until " + until : "") + waiting + "."));
+            var wakeBtn = el("button", "btn ghost save", "Wake now");
+            wakeBtn.type = "button";
+            wakeBtn.addEventListener("click", function () {
+                saveSettings(g, { wake: true }, msg, panel, function () {
+                    if (g.pending_settings) delete g.pending_settings.hibernate;
+                    render();
+                });
+            });
+            hib.appendChild(wakeBtn);
+        } else {
+            var now = new Date();
+            var tomorrow = new Date(now.getTime() + 86400000);
+            var tParts = torontoDay(tomorrow).split("-");
+            var monthSel = document.createElement("select");
+            monthSel.setAttribute("aria-label", "Wake month");
+            MONTHS.forEach(function (n, i) {
+                var o = document.createElement("option");
+                o.value = String(i + 1); o.textContent = n;
+                if (i + 1 === Number(tParts[1])) o.selected = true;
+                monthSel.appendChild(o);
+            });
+            var dayIn = document.createElement("input");
+            dayIn.type = "number"; dayIn.min = "1"; dayIn.max = "31"; dayIn.value = String(Number(tParts[2]));
+            dayIn.setAttribute("aria-label", "Wake day");
+            dayIn.style.width = "4.5rem";
+            var yearSel = document.createElement("select");
+            yearSel.setAttribute("aria-label", "Wake year");
+            [Number(tParts[0]), Number(tParts[0]) + 1].forEach(function (y) {
+                var o = document.createElement("option");
+                o.value = String(y); o.textContent = String(y);
+                if (y === Number(tParts[0])) o.selected = true;
+                yearSel.appendChild(o);
+            });
+            var sleepBtn = el("button", "btn ghost save", "Hibernate until this date");
+            sleepBtn.type = "button";
+            var armTimer = null;
+            function disarm() { sleepBtn.dataset.armed = "0"; sleepBtn.textContent = "Hibernate until this date"; }
+            sleepBtn.addEventListener("click", function () {
+                var y = Number(yearSel.value), m = Number(monthSel.value), d = Number(dayIn.value);
+                var check = new Date(Date.UTC(y, m - 1, d));
+                if (!Number.isInteger(d) || d < 1 || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) {
+                    msg.className = "msg bad"; msg.textContent = "That date doesn't exist (for example, there is no February 30)."; disarm(); return;
+                }
+                var picked = y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+                var today = torontoDay(now);
+                var days = (Date.UTC(y, m - 1, d) - Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, Number(today.slice(8, 10)))) / 86400000;
+                if (picked <= today) { msg.className = "msg bad"; msg.textContent = "The wake date has to be tomorrow or later."; disarm(); return; }
+                if (days > 365) { msg.className = "msg bad"; msg.textContent = "The longest sleep is 365 days. Pick an earlier date."; disarm(); return; }
+                if (sleepBtn.dataset.armed !== "1") {
+                    sleepBtn.dataset.armed = "1";
+                    sleepBtn.textContent = "Really hibernate until " + pretty(y, m, d) + "? Click again";
+                    armTimer = setTimeout(disarm, 5000);
+                    return;
+                }
+                clearTimeout(armTimer);
+                disarm();
+                saveSettings(g, { hibernate: { year: y, month: m, day: d } }, msg, panel, function () {
+                    if (g.pending_settings) delete g.pending_settings.wake;
+                    render();
+                });
+            });
+            hib.appendChild(monthSel); hib.appendChild(dayIn); hib.appendChild(yearSel); hib.appendChild(sleepBtn);
+        }
+        box.appendChild(hib);
+        box.appendChild(msg);
+        return box;
     }
 
     // Helpers: people the server's owner trusts with this dashboard. Everyone with access can see the list; only the owner can change it.
