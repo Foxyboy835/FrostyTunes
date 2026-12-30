@@ -495,6 +495,7 @@
         @media (max-width: 768px) { .hx { padding: 2.5rem 5% 2rem; gap: 2rem; } }
     </style>
     <link rel="stylesheet" href="/flurry.css">
+    <link rel="stylesheet" href="/newyear.css">
     <script>
         try { if (!sessionStorage.getItem('ftSeen') && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) document.documentElement.classList.add('ft-loading'); } catch (e) {}
     </script>
@@ -547,6 +548,15 @@
                     <div class="globe-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
                 </div>
             </div>
+        </div>
+    </section>
+
+    <!-- NEW YEAR BALL DROP: only visible Dec 31 evening to Jan 2 (see newyear.js) -->
+    <section id="ny-ball" hidden aria-label="New Year ball drop">
+        <div class="ny-card">
+            <div class="ny-head"><h2 class="ny-title">New Year's Eve Ball Drop</h2><span class="ny-clock" id="ny-clock" aria-hidden="true"></span></div>
+            <p class="ny-sub" id="ny-sub"></p>
+            <canvas id="ny-canvas"></canvas>
         </div>
     </section>
 
@@ -964,5 +974,6 @@
     </script>
 <script src="/maintenance.js" defer></script>
     <script src="/music.js" defer></script>
+    <script src="/newyear.js" defer></script>
 </body>
 </html>
